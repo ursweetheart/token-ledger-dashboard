@@ -2191,6 +2191,8 @@ function renderOverviewAlerts(A,rows,active,topAgent,inactiveUsers){
       });
     });
   var errTop=active.slice().sort(function(a,b){return b.er-a.er;})[0];
+  // Cùng thước đo với donut "Phân bố mức độ sử dụng theo AI Agent": token.
+  var topToken=active.slice().sort(function(a,b){return b.tokens-a.tokens;})[0];
   alerts.push({
     cls:errTop&&errTop.er>=2?"danger":errTop&&errTop.er>0?"warning":"ok",
     icon:errTop&&errTop.er>0?"⚠":"✓",
@@ -2198,8 +2200,8 @@ function renderOverviewAlerts(A,rows,active,topAgent,inactiveUsers){
     text:errTop&&errTop.er>0?errTop.key+" đang ở mức "+errTop.er.toFixed(1)+"%.":"Mức độ ổn định toàn hệ thống đạt "+(100-A.er).toFixed(1)+"%."
   });
   alerts.push({
-    cls:topAgent&&pct(topAgent.cost,A.cost)>=40?"warning":"info",icon:"●",title:"Mức tập trung sử dụng",
-    text:topAgent?topAgent.key+" chiếm "+pct(topAgent.cost,A.cost).toFixed(0)+"% tổng mức sử dụng.":"Chưa có dữ liệu sử dụng."
+    cls:topToken&&pct(topToken.tokens,A.tokens)>=40?"warning":"info",icon:"●",title:"Mức tập trung sử dụng",
+    text:topToken?topToken.key+" chiếm "+pct(topToken.tokens,A.tokens).toFixed(0)+"% tổng token.":"Chưa có dữ liệu sử dụng."
   });
   alerts.push({
     cls:inactiveUsers>0?"info":"ok",icon:"👤",title:"Tài khoản không hoạt động",
@@ -2216,8 +2218,12 @@ function chartsOverview(rows){
   mkOverviewLine("c-ov-request-trend",tl.labels,tl.requests,"number","#a78bfa");
   mkOverviewLine("c-ov-success-trend",tl.labels,tl.success,"percent","#22c55e");
   mkDonut("c-ov-success",["Trả kết quả tốt","Lỗi"],[Math.max(0,100-A.er),Math.max(0,A.er)],null,function(v){return v.toFixed(1)+"%";},["#22c55e","#ef4444"]);
-  var byAgent=groupAgg(rows,function(r){return r.a;}).filter(function(g){return g.cost>0;}).sort(function(a,b){return b.cost-a.cost;}).slice(0,8);
-  mkDonut("c-ov-agent-share",byAgent.map(function(g){return g.key;}),byAgent.map(function(g){return g.cost;}),"lg-ov-agent-share",moneyCompact);
+  /* THEO TOKEN, đủ MỌI agent (đổi 05/11/2026). Trước đó chia theo tiền, lọc
+     `cost>0` và cắt 8 phần, nên Ralli - 109,8 triệu token, 8% tổng - biến mất:
+     Ralli chưa nối Google Billing và model của nó chưa có giá, nên tiền là
+     "không tính được" chứ không phải 0. Token thì agent nào cũng đo được. */
+  var byAgent=groupAgg(rows,function(r){return r.a;}).filter(function(g){return g.tokens>0;}).sort(function(a,b){return b.tokens-a.tokens;});
+  mkDonut("c-ov-agent-share",byAgent.map(function(g){return g.key;}),byAgent.map(function(g){return g.tokens;}),"lg-ov-agent-share",fmtTok);
   /* THEO REQUEST, không theo tiền (biên bản 25/07, mục 2.3). Lý do đổi: tiền của
      một phòng ban là số SUY RA — 28,2% tiền trên dashboard nhân từ `ref_price` chứ
      không từ hoá đơn, và phần suy ra dồn vào ít phòng ban. Xếp hạng đơn vị bằng một
