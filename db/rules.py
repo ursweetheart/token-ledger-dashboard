@@ -27,6 +27,12 @@ MODELS = [
     # Them 31/08/2026: tuyen `gemini-flash-lite` cua Gateway dinh tuyen toi day.
     (12, "gemini-3.5-flash-lite", "gemini-3"),
     (13, "gemini-3.8-flash", "gemini-3"),
+    # Them 04/11/2026, tu dot keo 04/11. gemini-4-argon: hoa don tools-quizz
+    # 31/10-01/11 (6 SKU, ~$2,3, co giam gia 50%) va monitoring 176 dong.
+    # deep-research-pro-preview: chi 9 dong quota monitoring tools-quizz ngay 15/10
+    # (1 request), chua co dong hoa don nao.
+    (14, "gemini-4-argon", "gemini-4"),
+    (15, "deep-research-pro-preview", "deep-research"),
 ]
 MODEL_ID = {name: i for i, name, _ in MODELS}
 
@@ -82,6 +88,8 @@ MODEL_PATTERNS = [
     ("3.5 flash", "gemini-3.5-flash"),
     ("3.8 flash", "gemini-3.8-flash"),
     ("3.6 flash", "gemini-3.6-flash"),
+    ("4 argon", "gemini-4-argon"),
+    ("deep research pro", "deep-research-pro-preview"),
     ("3 pro", "gemini-3-pro"),
     ("3 flash", "gemini-3-flash"),
     ("2.5 flash lite", "gemini-2.5-flash-lite"),

@@ -31,7 +31,8 @@ Decimal         Moi phep tinh tien dung decimal.Decimal doc thang tu chuoi goc.
 
 NGHIEM THU BA TANG - chay HET roi moi ghi file
 ----------------------------------------------
-tang 1  tung dong    Cost - Savings programs - Other savings == Unrounded
+tang 1  tung dong    round(Cost + Savings programs + Other savings, 2) == Subtotal
+                     (giam gia la SO AM; dong co giam gia lech toi 1 xu - xem check_tier1)
                      round(Unrounded, 2) == Subtotal        (ROUND_HALF_UP)
 tang 2  tung project so dong va tong tien == chinh file tho cua project do
 tang 3  toan bo      trung khit billing_gop_tru_CTDA.csv (2.259 dong $270,9517)
@@ -287,16 +288,33 @@ def check_tier1(records: list[dict]) -> None:
                 f"  Unrounded subtotal= {fmt_money(d['cost_usd'])}",
                 f"  Subtotal          = {fmt_money(d['cost_invoiced_usd'])}"]
 
+    # DAU CUA GIAM GIA (doi 04/11/2026). Ban export 30/11 la lan dau co giam gia
+    # that (8 dong tools-quizz, 31/10-01/11, ~50%), va Console ghi no la SO AM:
+    #     Cost 0.81 | Savings 0.00 | Other -0.41 | Unrounded 0.406772 | Subtotal 0.41
+    # Dang thuc cu `Cost - Savings - Other` gia dinh so duong, chua tung duoc du
+    # lieu that kiem. Nay: Cost + Savings + Other. Ba cot Cost/Savings/Other deu da
+    # lam tron toi xu DOC LAP, nen dong CO giam gia lech duoc toi 1 xu
+    # (0.81 - 0.41 = 0.40 trong khi 0.813544 * 0.5 = 0.406772 -> 0.41). Dong KHONG
+    # giam gia van phai khop tuyet doi. Giam gia DUONG thi dung: dau da doi lan nua.
     for d in records:
-        remainder = (d["cost_list_usd"] - d["discount_commit_usd"]
-                   - d["discount_other_usd"]).quantize(ONE_CENT, rounding=ROUND_HALF_UP)
-        if remainder != d["cost_invoiced_usd"]:
-            fail("LAYER 1 FAILED - the price identity does not hold:",
-                 f"  round(Cost - Savings - Other, 2) = {fmt_money(remainder)}",
-                 f"  but Subtotal                     = {fmt_money(d['cost_invoiced_usd'])}",
+        if d["discount_commit_usd"] > 0 or d["discount_other_usd"] > 0:
+            fail("LAYER 1 FAILED - a discount is POSITIVE:",
                  *detail_lines(d),
-                 "  Two possibilities: (a) Google changed how the discount columns look - check",
-                 "  whether discounts are NEGATIVE or POSITIVE, (b) the file was edited by hand.",
+                 "  The Console export records discounts as NEGATIVE numbers (seen 04/11/2026).",
+                 "  A positive one means the sign convention changed, or the file was edited",
+                 "  by hand. Compare with the invoice on the Console before editing any row.")
+        discounted = d["discount_commit_usd"] != 0 or d["discount_other_usd"] != 0
+        remainder = (d["cost_list_usd"] + d["discount_commit_usd"]
+                   + d["discount_other_usd"]).quantize(ONE_CENT, rounding=ROUND_HALF_UP)
+        gap = abs(remainder - d["cost_invoiced_usd"])
+        if gap > (ONE_CENT if discounted else 0):
+            fail("LAYER 1 FAILED - the price identity does not hold:",
+                 f"  round(Cost + Savings + Other, 2) = {fmt_money(remainder)}",
+                 f"  but Subtotal                     = {fmt_money(d['cost_invoiced_usd'])}",
+                 f"  allowed gap                      = {'0.01 (discounted row)' if discounted else '0'}",
+                 *detail_lines(d),
+                 "  Two possibilities: (a) Google changed how the discount columns look,",
+                 "  (b) the file was edited by hand.",
                  "  Compare with the invoice on the Console before editing any row.")
 
         # Chi kiem khi dong nay khong co giam gia. Co giam gia thi Cost la gia

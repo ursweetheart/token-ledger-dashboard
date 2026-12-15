@@ -53,6 +53,7 @@ build/
 docker/gateway/tls/*.key
 docker/gateway/tls/*.crt
 docker/gateway/tls/*.pem
+/backups/tls-20261125/
 
 # CSDL SQLite (qua lon cho GitHub, gui rieng)
 *.sqlite
