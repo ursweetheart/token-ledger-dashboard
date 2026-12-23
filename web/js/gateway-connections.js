@@ -5,6 +5,15 @@
     var value = new URLSearchParams(global.location.search).get('api');
     return (value || (global.location.protocol === 'file:' ? 'http://127.0.0.1:8000' : global.location.origin)).replace(/\/+$/, '');
   }
+  // Backend messages an admin meets in normal use; rarer operator errors stay as sent.
+  var VIETNAMESE = {
+    'Worker unavailable; inspect operation status before retrying': 'Không kết nối được dịch vụ quản lý Gateway. Xem trạng thái thao tác trước khi thử lại.',
+    'Profile revision changed': 'Hồ sơ vừa được sửa ở nơi khác. Bấm Tải lại rồi làm lại.',
+    'Preview expired; review a fresh preview': 'Bản xem trước đã cũ. Hãy xem lại bản mới.',
+    'Apply this revision before issuing or testing keys': 'Hãy áp dụng bản này trước khi sinh hoặc kiểm tra key.',
+    'Another deployment operation is running': 'Đang có một thao tác triển khai khác chạy. Đợi xong rồi thử lại.',
+    'Deployment recovery is required': 'Lần áp dụng trước bị lỗi. Bấm "Phục hồi thao tác bị lỗi" trước.'
+  };
   var credential = '', credentialOrigin = '', selected = null, preview = null, poll = null, drift = null;
   // Form has edits not yet saved as a draft revision. Code that writes a form field
   // (import-secret, add/remove model) must set it too: programmatic writes fire no `input`.
@@ -84,7 +93,7 @@
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) logout();
       if (response.status === 401) throw new Error('Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập lại.');
-      throw new Error(typeof result.detail === 'string' ? result.detail : 'Thông tin không hợp lệ.');
+      throw new Error(typeof result.detail === 'string' ? VIETNAMESE[result.detail] || result.detail : 'Thông tin không hợp lệ.');
     }
     return result;
   }
@@ -163,7 +172,7 @@
     group.appendChild(remove); el('extra-models').appendChild(group);
   }
   function keyChoices(profile) {
-    el('key-select').replaceChildren(new Option('Chọn key managed',''));
+    el('key-select').replaceChildren(new Option('Chọn key',''));
     var active = (profile.keys || []).filter(function (key) { return key.status === 'active'; });
     active.forEach(function (key) {
       // Label by agent, budget and creation time (VN) so a person can tell keys apart; the value stays the alias.
@@ -200,7 +209,7 @@
     el('legacy').textContent = 'Agent legacy chỉ xem: ' + list.legacy.map(function (p) { return p.name; }).join(', ');
     if (selected) { select.value = selected.code; fill(await request('/' + encodeURIComponent(selected.code))); }
   }
-  function requireProfile() { if (!selected) throw new Error('Bấm "4. Lưu thành bản nháp & Review" để lưu hồ sơ trước.'); return '/' + encodeURIComponent(selected.code); }
+  function requireProfile() { if (!selected) throw new Error('Bấm "4. Lưu thành bản nháp & xem lại" để lưu hồ sơ trước.'); return '/' + encodeURIComponent(selected.code); }
   function operationBody(extra) {
     requireProfile();
     return Object.assign({ expected_revision: selected.revision, idempotency_key: global.crypto.randomUUID() }, extra || {});
@@ -278,7 +287,7 @@
     message(saved + (open.length ? '⚠️ Key của agent (models "*") cũng gọi được tuyến không tag: ' + open.join(', ') + ' — tiền sẽ tính vào khoá của tuyến đó.'
                                  : 'Xem trước xong; không có tuyến không tag.'));
   }
-  // "4. Lưu thành bản nháp & Review" is the form's submit button: a form without one ignores Enter, so the
+  // "4. Lưu thành bản nháp & xem lại" is the form's submit button: a form without one ignores Enter, so the
   // button and Enter both arrive here. bind() can only disable the form, so guard the button.
   bind('form', 'submit', async function () {
     el('preview').disabled = true;
@@ -289,10 +298,10 @@
     var value = el('provider-key').value; el('provider-key').value = '';
     var result = await request('/secrets', { value: value }); field('secret_ref').value = result.secret_ref;
     invalidate();
-    message('Đã lưu secret vào tham chiếu; bấm "4. Lưu thành bản nháp & Review" để lưu và xem trước.');
+    message('Đã lưu secret vào tham chiếu; bấm "4. Lưu thành bản nháp & xem lại" để lưu và xem trước.');
   });
   bind('apply','click',async function () {
-    if (!preview) throw new Error('Bấm "4. Lưu thành bản nháp & Review" trước khi áp dụng.');
+    if (!preview) throw new Error('Bấm "4. Lưu thành bản nháp & xem lại" trước khi áp dụng.');
     var result = await request(requireProfile() + '/apply', operationBody({ preview_hash: preview.preview_hash }));
     preview = null; await monitor(result.operation.id);
   });
@@ -305,17 +314,19 @@
   bind('revoke','click',async function () {
     requireProfile(); selected = await request(requireProfile());
     var aliases = selected.keys.filter(function (k) { return k.status === 'active'; }).map(function (k) { return k.key_alias; });
-    if (!aliases.length) throw new Error('Không có key managed đang hoạt động.');
+    if (!aliases.length) throw new Error('Không có key nào đang hoạt động.');
+    if (!global.confirm('Thu hồi ' + aliases.length + ' key: ' + aliases.join(', ') + '? Agent dùng các key này sẽ ngừng chạy, không hoàn tác được.')) return;
     await request(requireProfile() + '/revoke', operationBody({ key_aliases: aliases })); clearKey(); await reload();
-    message('Đã thu hồi key managed; giữ lịch sử. Key ngoài quản lý cần kiểm riêng.');
+    message('Đã thu hồi các key; giữ lịch sử. Key ngoài quản lý cần kiểm riêng.');
   });
   bind('revoke-one','click',async function () {
-    var alias = el('key-select').value; if (!alias) throw new Error('Chọn key managed trước.');
+    var alias = el('key-select').value; if (!alias) throw new Error('Chọn key trước.');
+    if (!global.confirm('Thu hồi key ' + alias + '? Agent dùng key này sẽ ngừng chạy, không hoàn tác được.')) return;
     await request(requireProfile() + '/revoke',operationBody({ key_aliases:[alias] })); clearKey(); await reload();
     message('Đã thu hồi key ' + alias + '; giữ lịch sử.');
   });
   bind('budget','click',async function () {
-    var alias = el('key-select').value; if (!alias) throw new Error('Chọn key managed trước.');
+    var alias = el('key-select').value; if (!alias) throw new Error('Chọn key trước.');
     await request(requireProfile() + '/budget',operationBody({ key_alias:alias,budget:budget() })); await reload(); message('Đã cập nhật hạn mức của key.');
   });
   bind('reconcile','click',async function () {
@@ -326,7 +337,7 @@
     if (!drift) throw new Error('Bấm "So sánh với bản trước đó" trước.');
     await request(requireProfile() + '/reconcile',{ expected_revision:selected.revision,accept_hash:drift.review_hash });
     drift = null; el('accept-drift').disabled = true; preview = null; el('apply').disabled = true;
-    message('Đã chấp nhận baseline. Bấm "4. Lưu thành bản nháp & Review" để xem bản mới trước khi áp dụng.');
+    message('Đã chấp nhận bản đã xem. Bấm "4. Lưu thành bản nháp & xem lại" để xem bản mới trước khi áp dụng.');
   });
   // Copy the result box. navigator.clipboard needs https or localhost; the server may be plain http.
   el('copy-result').addEventListener('click', async function (e) {

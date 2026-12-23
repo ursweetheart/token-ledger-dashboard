@@ -397,7 +397,7 @@ thành lỗi JSON, người vận hành đi tìm bệnh sai chỗ.
 > và `_DEFAULT_CHAT_TAGS` trong `quota_hook.py`). Viết một dòng `QUOTA_CHAT_TAGS=` vào `.env`
 > là **đè cả hai**, nên phải kê lại đủ bốn mã cũ rồi mới thêm mã mới.
 
-**Đặt hạn mức USD cho khoá vừa cấp** ở tab **⚙ Setting** trên dashboard. Backend ghi con số đó
+**Đặt hạn mức USD cho khoá vừa cấp** ở tab **Hạn mức** trên dashboard. Backend ghi con số đó
 vào `metadata.quota_usd` của chính virtual key. Không đặt thì agent đó **không bao giờ bị
 chặn** — không lỗi nào báo, nó chỉ nằm ngoài cơ chế giữ tiền.
 
@@ -559,7 +559,7 @@ tay một lượt** mới đọc được các bộ đếm.
 | Gateway | `docker/gateway/config.gateway.yaml` | G6 | có |
 | Gateway | `/key/generate` (không phải file) | G8 | có |
 | Gateway | `.env` — `QUOTA_CHAT_TAGS` | G9 | nên |
-| Gateway | tab ⚙ Setting trên dashboard | G9 | nên |
+| Gateway | tab Hạn mức trên dashboard | G9 | nên |
 | Dashboard | `db/gen_catalog.py` — `AGENTS`, `BUDGET_USD` | D1 | có, để thấy số |
 | Dashboard | `db/load_org.py` — `SINGLE_USER_AGENTS` | D2 | có, nếu đã làm D1 |
 | Dashboard | `db/rules.py` | D3 | tuỳ chọn từ 19/09 |

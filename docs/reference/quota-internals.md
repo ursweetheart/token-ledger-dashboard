@@ -15,7 +15,7 @@ trong LiteLLM đọc hạn mức đó cùng `spend` của khoá, và từ chối
 tiêu hết.
 
 ```
-   dashboard (tab Setting)
+   dashboard (tab Hạn mức)
         │  POST /api/quota
         ▼
    backend  ──/key/update──▶  virtual key
@@ -116,7 +116,7 @@ mà proxy lấy đúng thuộc tính đó làm nội dung câu trả lời. Khô
 người dùng cuối đọc được tên lớp lỗi của LiteLLM.
 
 **Ba image chép mã lúc build**: `api`, `web`, `tools`. Thêm file mới mà không
-`docker compose build` thì server chạy bản cũ — tab Setting 404, watcher không
+`docker compose build` thì server chạy bản cũ — tab Hạn mức 404, watcher không
 tìm thấy script.
 
 **`/key/list` và `/key/update` KHÔNG đi qua `gateway-lb`.** nginx ở edge chỉ mở

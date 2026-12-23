@@ -198,7 +198,7 @@ Chín đầu việc, trong repo này. B2→B6 là sửa file; B1, B7, B8 là tha
 ### B9 — Khai loại agent và đặt hạn mức
 
 - **Làm gì:** khai mã agent vào `QUOTA_CHAT_TAGS` **nếu** đây là agent có người ngồi đọc câu
-  trả lời. Rồi mở tab **⚙ Setting** trên dashboard và đặt hạn mức cho khoá vừa cấp.
+  trả lời. Rồi mở tab **Hạn mức** trên dashboard và đặt hạn mức cho khoá vừa cấp.
 
   **KHÔNG PHẢI "thêm vào", mà là "viết lại cả dòng".** Soát 21/09: `.env` hôm nay **không có
   dòng `QUOTA_CHAT_TAGS` nào** — nó đang ăn giá trị mặc định, và giá trị đó nằm ở **hai chỗ**:
@@ -210,7 +210,7 @@ Chín đầu việc, trong repo này. B2→B6 là sửa file; B1, B7, B8 là tha
 
   Viết một dòng `QUOTA_CHAT_TAGS=` vào `.env` là **đè cả hai**. Nên phải **kê lại đủ bốn mã cũ
   rồi mới thêm mã mới**. Kê thiếu một mã thì agent đó lặng lẽ rơi khỏi nhóm chat.
-- **Xong khi:** tab Setting hiện khoá mới với một con số hạn mức, không phải `chưa đặt`.
+- **Xong khi:** tab Hạn mức hiện khoá mới với một con số hạn mức, không phải `chưa đặt`.
 - **Bỏ qua thì:**
   - Không khai loại → agent bị coi là **chạy theo lô** và khi hết hạn mức sẽ nhận **429** thay vì
     một câu thông báo. Với agent có người dùng thì đó là một lỗi kỹ thuật hiện lên màn hình.
@@ -389,7 +389,7 @@ Chín đầu việc, trong repo này. B2→B6 là sửa file; B1, B7, B8 là tha
 | Repo này | `db/load_org.py` (`SINGLE_USER_AGENTS`, dòng 85) | C3 |
 | Repo này | `.env` (`QUOTA_CHAT_TAGS`) | B9 |
 | Không phải file | `/key/generate` | B8 |
-| Không phải file | tab ⚙ Setting trên dashboard | B9 |
+| Không phải file | tab Hạn mức trên dashboard | B9 |
 | Không phải file | chạy `scripts/rebuild_db.py` một lượt | C1 |
 
 **Mười sáu chỗ** cho một agent mới một-người-dùng.

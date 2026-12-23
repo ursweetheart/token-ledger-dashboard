@@ -53,11 +53,11 @@
   }
   body.light-theme .user-scope-note b{ color:#78350f; }
   .load-note.error{
-    background:rgba(239,68,68,.10); border-color:rgba(239,68,68,.40); color:#fca5a5;
+    background:rgba(239,68,68,.10); border-color:rgba(239,68,68,.40); color:var(--text-bad);
     font-size:13px; padding:12px 16px;
   }
   .load-note code{
-    font-family:'JetBrains Mono',monospace; font-size:11px;
+    font-family:'JetBrains Mono',monospace; font-size:12px;
     background:rgba(15,23,42,.6); padding:1px 5px; border-radius:4px;
   }
 
@@ -94,7 +94,7 @@
   body.locked > *:not(.key-gate){ display:none !important; }
 
   /* Tab Setting */
-  .quota-note{ font-size:12.5px; color:#94a3b8; margin:0 0 12px; line-height:1.6; }
+  .quota-note{ font-size:12.5px; color:var(--text-dim); margin:0 0 12px; line-height:1.6; }
   .quota-note b{ color:#e2e8f0; }
   .quota-table input{
     width:110px; background:rgba(15,23,42,.75); border:1px solid rgba(148,163,184,.35);
@@ -111,19 +111,19 @@
      hai nút kia. Đảo ngược thì dễ — gõ số rồi Đặt thành — nhưng bấm nhầm vẫn
      làm agent im vài phút trước khi có người để ý. */
   .quota-table button.quota-danger{
-    background:rgba(239,68,68,.14); border-color:rgba(239,68,68,.45); color:#fca5a5;
+    background:rgba(239,68,68,.14); border-color:rgba(239,68,68,.45); color:var(--text-bad);
   }
   .quota-table button.quota-danger:hover{ background:rgba(239,68,68,.24); }
-  .quota-flag{ font-size:11.5px; color:#fbbf24; display:block; margin-top:3px; }
+  .quota-flag{ font-size:12px; color:var(--text-warn); display:block; margin-top:3px; }
   /* Dòng "agent: ..." chỉ là thông tin, không phải cảnh báo — màu khác hẳn để
      mắt không đọc nhầm nó thành một điều đáng lo. */
-  .quota-flag.quota-agent{ color:#94a3b8; }
-  .quota-blocked{ color:#fca5a5; font-weight:600; }
-  .quota-warn{ color:#fbbf24; }
-  .quota-fine{ color:#86efac; }
-  .quota-msg{ font-size:11.5px; display:block; margin-top:3px; }
-  .quota-msg.bad{ color:#fca5a5; }
-  .quota-msg.good{ color:#86efac; }
+  .quota-flag.quota-agent{ color:var(--text-dim); }
+  .quota-blocked{ color:var(--text-bad); font-weight:600; }
+  .quota-warn{ color:var(--text-warn); }
+  .quota-fine{ color:var(--text-good); }
+  .quota-msg{ font-size:12px; display:block; margin-top:3px; }
+  .quota-msg.bad{ color:var(--text-bad); }
+  .quota-msg.good{ color:var(--text-good); }
   .key-gate-form{ display:flex; flex-direction:column; gap:8px; }
   .key-gate .key-gate-form input{ flex:none; }
   #admin-login-msg{ color:#fca5a5; font-size:12.5px; }
@@ -143,7 +143,7 @@
   }
   .key-gate button:hover{ background:rgba(56,189,248,.26); }
   .key-gate code{
-    font-family:'JetBrains Mono',monospace; font-size:11px;
+    font-family:'JetBrains Mono',monospace; font-size:12px;
     background:rgba(15,23,42,.6); padding:1px 5px; border-radius:4px;
   }
 
@@ -152,8 +152,8 @@
   .period-stack{ display:flex; flex-direction:column; gap:8px; }
   .period-row{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .toolbar-actions{ display:flex; gap:8px; flex-wrap:wrap; }
-  .range-label{ font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:#64748b; font-weight:600; margin-right:2px; }
-  .range-sep{ color:#475569; }
+  .range-label{ font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:var(--text-dim); font-weight:600; margin-right:2px; }
+  .range-sep{ color:var(--text-dim); }
   .date-input{ background:#0a0f1e; border:1px solid #334155; color:#e2e8f0; border-radius:6px;
     padding:7px 10px; font-size:12px; font-family:'Inter',sans-serif; color-scheme:dark; }
   .date-input:focus{ outline:none; border-color:#667eea; }
@@ -172,8 +172,8 @@
   .date-field .date-pick::-webkit-calendar-picker-indicator:hover{ opacity:1; }
   .date-field:focus-within .date-text,
   .date-field:focus-within .date-pick{ border-color:#667eea; }
-  .range-hint{ font-size:11px; color:#64748b; }
-  .range-hint.error{ color:#f87171; }
+  .range-hint{ font-size:12px; color:var(--text-dim); }
+  .range-hint.error{ color:var(--text-bad); }
 
   /* ─── Thanh filter chung ─── */
   .filter-bar{
@@ -181,11 +181,13 @@
     padding:14px 16px; margin-bottom:20px;
     display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px 16px; align-items:end;
   }
-  .filter-field{ display:flex; flex-direction:column; gap:5px; }
-  .filter-field > label{ font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:#64748b; font-weight:600; }
+  .canvas-box[hidden]{ display:none; }
+  @media (max-width:640px){ .filter-bar{ grid-template-columns:1fr 1fr; } }
+  .filter-field{ min-width:0; display:flex; flex-direction:column; gap:5px; }
+  .filter-field > label{ font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:var(--text-dim); font-weight:600; }
 
-  .metric-def{ font-size:11px; color:#475569; margin-top:6px; line-height:1.45; }
-  .metric-def b{ color:#94a3b8; font-weight:600; }
+  .metric-def{ font-size:12px; color:var(--text-dim); margin-top:6px; line-height:1.45; }
+  .metric-def b{ color:var(--text-dim); font-weight:600; }
 
   /* ─── Chart card (canvas thật) ─── */
   .wf-chart{
@@ -193,13 +195,13 @@
     padding:16px; display:flex; flex-direction:column; position:relative;
   }
   .wf-type{
-    position:absolute; top:12px; right:14px; font-size:10px; font-weight:700; letter-spacing:.5px;
-    text-transform:uppercase; color:#475569; border:1px solid #1e293b; padding:2px 8px; border-radius:6px;
+    position:absolute; top:12px; right:14px; font-size:12px; font-weight:700; letter-spacing:.5px;
+    text-transform:uppercase; color:var(--text-dim); border:1px solid #1e293b; padding:2px 8px; border-radius:6px;
   }
   .wf-chart .wf-title{ font-size:13px; font-weight:600; color:#cbd5e1; margin-bottom:14px; padding-right:70px; }
   /* Khi có dòng chú thích, tiêu đề nhường khoảng cách lại cho dòng đó. */
   .wf-chart .wf-title:has(+ .wf-q){ margin-bottom:2px; }
-  .wf-chart .wf-q{ font-size:11px; font-style:italic; color:#64748b; margin-bottom:12px; }
+  .wf-chart .wf-q{ font-size:12px; font-style:italic; color:var(--text-dim); margin-bottom:12px; }
   .canvas-box{ position:relative; height:210px; }
   .canvas-box canvas{ max-height:210px; }
   /* Tab Agents: hai biểu đồ chính luôn chia đều một hàng trên màn hình rộng. */
@@ -211,7 +213,7 @@
   .agent-budget-chart .canvas-box canvas{ max-height:300px; }
   /* Cùng bộ màu với `.user-scope-note` — cùng một loại thông báo "phần bị bỏ ra
      ngoài", nên không đặt màu riêng. Chỉ thu nhỏ vì nó nằm trong thẻ biểu đồ. */
-  .budget-scope-note{ margin:2px 0 12px; font-size:11px; padding:7px 11px; }
+  .budget-scope-note{ margin:2px 0 12px; font-size:12px; padding:7px 11px; }
 
   /* Donut + legend cạnh nhau */
   .wf-donut-wrap{ display:flex; align-items:center; gap:18px; width:100%; }
@@ -220,40 +222,40 @@
   .wf-legend .li{ display:flex; align-items:center; gap:8px; }
   .wf-legend .dot{ width:9px; height:9px; border-radius:50%; flex-shrink:0; }
   /* Ghi chú dưới biểu đồ: nêu phần dữ liệu còn thiếu thay vì để người xem tự đoán. */
-  .wf-note{ margin-top:10px; font-size:11px; line-height:1.45; color:#64748b; }
+  .wf-note{ margin-top:10px; font-size:12px; line-height:1.45; color:var(--text-dim); }
   /* Bánh tài khoản toàn công ty chỉ có 2 phần: giữ thẻ ở bề ngang vừa phải, không kéo
      tràn cả hàng khiến bánh 168px lọt thỏm giữa khoảng trắng. */
   .user-adopt-grid{ grid-template-columns:minmax(0, 560px); }
 
   /* ─── Heatmap ─── */
   .heatmap-wrap{ overflow-x:auto; }
-  .heatmap{ border-collapse:separate; border-spacing:3px; font-size:11.5px; min-width:640px; }
-  .heatmap th{ background:transparent; color:#94a3b8; font-weight:600; text-transform:none; letter-spacing:0; padding:4px 6px; }
-  .heatmap th.col-h{ font-size:11px; text-align:center; white-space:normal; max-width:90px; }
+  .heatmap{ border-collapse:separate; border-spacing:3px; font-size:12px; min-width:640px; }
+  .heatmap th{ background:transparent; color:var(--text-dim); font-weight:600; text-transform:none; letter-spacing:0; padding:4px 6px; }
+  .heatmap th.col-h{ font-size:12px; text-align:center; white-space:normal; max-width:90px; }
   .heatmap th.row-h{ text-align:left; color:#cbd5e1; white-space:nowrap; padding-right:10px; }
   .hm-cell{ width:64px; height:34px; border-radius:5px; text-align:center; color:#e2e8f0;
-    font-family:'JetBrains Mono',monospace; font-size:11px; vertical-align:middle; }
-  .hm-scale{ display:flex; align-items:center; gap:8px; margin-top:12px; font-size:11px; color:#64748b; }
+    font-family:'JetBrains Mono',monospace; font-size:12px; vertical-align:middle; }
+  .hm-scale{ display:flex; align-items:center; gap:8px; margin-top:12px; font-size:12px; color:var(--text-dim); }
   .hm-scale .bar{ width:120px; height:8px; border-radius:4px; background:linear-gradient(90deg,#1e293b,#3b3f8f,#667eea); }
 
-  .legend-inline{ display:flex; gap:16px; flex-wrap:wrap; font-size:11.5px; color:#64748b; margin:-6px 0 16px; }
+  .legend-inline{ display:flex; gap:16px; flex-wrap:wrap; font-size:12px; color:var(--text-dim); margin:-6px 0 16px; }
   .legend-inline span{ display:inline-flex; align-items:center; gap:6px; }
   .legend-inline i{ width:9px; height:9px; border-radius:2px; display:inline-block; }
 
   td.num{ font-family:'JetBrains Mono',monospace; text-align:right; }
   th.num{ text-align:right; }
-  .subtle{ color:#64748b; font-size:11px; }
+  .subtle{ color:var(--text-dim); font-size:12px; }
 
-  .metric-src{ display:flex; align-items:center; gap:5px; font-size:10.5px; color:#475569; margin-top:7px; }
+  .metric-src{ display:flex; align-items:center; gap:5px; font-size:12px; color:var(--text-dim); margin-top:7px; }
   .metric-src .src-dot{ width:6px; height:6px; border-radius:50%; flex-shrink:0; }
   .src-rt{ background:#10b981; } .src-near{ background:#f59e0b; } .src-batch{ background:#3b82f6; }
   .source-panel{ background:#111827; border:1px solid #1e293b; border-radius:8px; padding:14px 16px; margin-bottom:20px; }
   .source-panel h3{ font-size:13px; color:#cbd5e1; margin:0 0 12px; font-weight:600; }
   .source-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px 18px; }
-  .source-item{ display:flex; gap:9px; font-size:12px; color:#94a3b8; line-height:1.45; }
+  .source-item{ display:flex; gap:9px; font-size:12px; color:var(--text-dim); line-height:1.45; }
   .source-item .src-dot{ margin-top:5px; }
   .source-item b{ color:#e2e8f0; font-weight:600; }
-  .src-tag{ display:inline-block; font-size:10px; font-family:'JetBrains Mono',monospace; color:#a5b4fc; background:rgba(102,126,234,.12); padding:1px 6px; border-radius:5px; }
+  .src-tag{ display:inline-block; font-size:12px; font-family:'JetBrains Mono',monospace; color:var(--text-accent); background:rgba(102,126,234,.12); padding:1px 6px; border-radius:5px; }
 
   /* Token modality mini-bars + stacked composition */
   .mod-row{ display:flex; flex-direction:column; gap:10px; width:100%; }
@@ -267,7 +269,7 @@
   .config-panel.open{ display:block; }
   .config-panel .panel-title{ font-size:13px; color:#cbd5e1; margin-bottom:12px; font-weight:600; }
   .price-grid{ display:grid; grid-template-columns:1.6fr 1fr 1fr auto; gap:8px 14px; align-items:center; font-size:13px; max-width:560px; }
-  .price-grid .ph{ font-size:11px; color:#64748b; text-transform:uppercase; letter-spacing:.4px; }
+  .price-grid .ph{ font-size:12px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.4px; }
   .price-grid input{ width:100%; background:#0a0f1e; border:1px solid #334155; border-radius:5px; padding:5px 8px; text-align:right;
     font-family:'JetBrains Mono',monospace; font-size:13px; color:#e2e8f0; }
   .price-grid input:focus{ outline:none; border-color:#667eea; }
@@ -275,43 +277,43 @@
   .add-model-row select, .add-model-row input[type=text]{ background:#0a0f1e; border:1px solid #334155; color:#e2e8f0;
     font-size:13px; padding:7px 10px; border-radius:6px; }
   .add-model-row select{ min-width:210px; }
-  .config-msg{ font-size:12.5px; color:#6ee7b7; margin-top:8px; min-height:16px; }
-  .config-msg.error{ color:#f87171; }
+  .config-msg{ font-size:12.5px; color:var(--text-good); margin-top:8px; min-height:16px; }
+  .config-msg.error{ color:var(--text-bad); }
   .cell-input, .text-input{ width:100%; background:transparent; border:1px solid transparent; border-radius:5px; padding:4px 6px;
     color:#e2e8f0; font-size:12.5px; font-family:'JetBrains Mono',monospace; text-align:right; }
   .text-input{ text-align:left; font-family:'Inter',sans-serif; }
   td select.cell-select{ width:100%; background:transparent; border:1px solid transparent; border-radius:5px; padding:4px 6px; color:#e2e8f0; font-size:12.5px; }
   .cell-input:hover, .text-input:hover, .cell-select:hover{ border-color:#334155; }
   .cell-input:focus, .text-input:focus, .cell-select:focus{ outline:none; border-color:#667eea; background:#0a0f1e; }
-  .add-row-btn{ margin:10px 0 0; border:1px dashed #334155; background:transparent; color:#94a3b8; font-size:12.5px;
+  .add-row-btn{ margin:10px 0 0; border:1px dashed #334155; background:transparent; color:var(--text-dim); font-size:12.5px;
     padding:6px 12px; border-radius:6px; cursor:pointer; }
   .add-row-btn:hover{ border-color:#667eea; color:#cbd5e1; }
-  .icon-x{ background:none; border:none; color:#64748b; cursor:pointer; font-size:14px; padding:2px 6px; }
-  .icon-x:hover{ color:#f87171; }
+  .icon-x{ background:none; border:none; color:var(--text-dim); cursor:pointer; font-size:14px; padding:2px 6px; }
+  .icon-x:hover{ color:var(--text-bad); }
 
   /* ─── Cấu hình giá tinh gọn ─── */
   .pricing-header-row{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
-  .pricing-sync-bar{ display:flex; align-items:center; gap:8px; font-size:12px; color:#94a3b8; }
+  .pricing-sync-bar{ display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-dim); }
   .pricing-sync-bar input[type=number]{ width:45px; background:#0a0f1e; border:1px solid #334155; border-radius:4px; padding:2px 4px; color:#e2e8f0; text-align:center; }
   .pricing-filter-row{ display:flex; align-items:center; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
   .pricing-card{ background:#1e293b; border:1px solid #334155; border-radius:8px; padding:12px 14px; margin-bottom:10px; display:flex; flex-direction:column; gap:8px; }
   .pricing-card-head{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
   .pricing-model-name{ font-size:14px; font-weight:600; color:#f8fafc; font-family:'JetBrains Mono',monospace; }
-  .pricing-badge{ font-size:11px; padding:2px 6px; border-radius:4px; background:#334155; color:#cbd5e1; text-transform:uppercase; font-weight:600; }
-  .pricing-status-note{ font-size:11.5px; color:#94a3b8; width:100%; margin-top:2px; }
+  .pricing-badge{ font-size:12px; padding:2px 6px; border-radius:4px; background:#334155; color:#cbd5e1; text-transform:uppercase; font-weight:600; }
+  .pricing-status-note{ font-size:12px; color:var(--text-dim); width:100%; margin-top:2px; }
   .pricing-card-main{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:4px; }
   .pricing-card-main label{ display:flex; align-items:center; gap:6px; font-size:12px; color:#cbd5e1; font-weight:500; }
   .pricing-card-main input[type=number]{ width:110px; background:#0a0f1e; border:1px solid #475569; border-radius:5px; padding:4px 8px; color:#f8fafc; text-align:right; font-family:'JetBrains Mono',monospace; font-size:13px; }
   .pricing-btn-group{ display:flex; gap:6px; margin-left:auto; align-items:center; }
-  .pricing-advanced{ font-size:12px; color:#94a3b8; border-top:1px dashed #334155; padding-top:6px; margin-top:4px; }
-  .pricing-advanced summary{ cursor:pointer; user-select:none; color:#94a3b8; font-size:11.5px; }
+  .pricing-advanced{ font-size:12px; color:var(--text-dim); border-top:1px dashed #334155; padding-top:6px; margin-top:4px; }
+  .pricing-advanced summary{ cursor:pointer; user-select:none; color:var(--text-dim); font-size:12px; }
   .pricing-advanced summary:hover{ color:#e2e8f0; }
   .pricing-adv-body{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:8px; }
-  .pricing-adv-body label{ display:flex; align-items:center; gap:4px; font-size:11.5px; color:#cbd5e1; }
+  .pricing-adv-body label{ display:flex; align-items:center; gap:4px; font-size:12px; color:#cbd5e1; }
   .pricing-adv-body input{ background:#0a0f1e; border:1px solid #334155; border-radius:4px; padding:3px 6px; color:#e2e8f0; font-size:12px; }
   .pricing-adv-body input[type=number]{ width:90px; text-align:right; }
   .pricing-adv-body input[type=date]{ width:125px; }
-  .pricing-history-box{ font-size:11.5px; color:#cbd5e1; background:#0a0f1e; border-radius:6px; padding:8px; margin-top:6px; display:none; max-height:160px; overflow-y:auto; }
+  .pricing-history-box{ font-size:12px; color:#cbd5e1; background:#0a0f1e; border-radius:6px; padding:8px; margin-top:6px; display:none; max-height:160px; overflow-y:auto; }
   .pricing-history-box:not(:empty){ display:block; }
 
   /* Dòng Tổng của bảng nhập liệu */
@@ -331,7 +333,7 @@
   body.light-theme .metric-card,
   body.light-theme .section,
   body.light-theme .table-container{ background:#ffffff; border-color:#e2e8f0; }
-  body.light-theme th{ background:#f8fafc; color:#64748b; }
+  body.light-theme th{ background:#f8fafc; color:var(--text-dim); }
   /* header dính (sticky) của bảng — dashboard.css set nền tối #1e293b, phải ép sáng */
   body.light-theme .table-container thead th{ background-color:#f1f5f9; }
   body.light-theme td{ border-bottom-color:#e8edf3; }
@@ -355,7 +357,7 @@
   body.light-theme .wf-note,
   body.light-theme .legend-inline,
   body.light-theme .hm-scale,
-  body.light-theme .metric-src{ color:#64748b; }
+  body.light-theme .metric-src{ color:var(--text-dim); }
   body.light-theme .wf-title,
   body.light-theme .source-panel h3,
   body.light-theme .config-panel .panel-title,
@@ -364,7 +366,7 @@
   body.light-theme .mod-item,
   body.light-theme .source-item b{ color:#1e293b; }
   body.light-theme .source-item,
-  body.light-theme .heatmap th{ color:#475569; }
+  body.light-theme .heatmap th{ color:var(--text-dim); }
   body.light-theme .metric-def b{ color:#334155; }
   /* input / select trong panel */
   body.light-theme .price-grid input,
@@ -386,7 +388,7 @@
      sáng nên biến mất — bản sáng phải đảo sang chữ đậm, viền sáng để đọc được cả khi
      chữ đè lên phần đã tô. */
   body.light-theme .progress-text{ color:#1e293b; text-shadow:0 1px 2px rgba(255,255,255,.85); }
-  body.light-theme .wf-type{ color:#94a3b8; border-color:#e2e8f0; }
+  body.light-theme .wf-type{ color:var(--text-dim); border-color:#e2e8f0; }
   body.light-theme #data-tbody tr.data-total-row td{ border-top-color:#cbd5e1; color:#0f172a; }
   body.light-theme .status-message b{ color:#334155 !important; }
 </style>
@@ -434,7 +436,7 @@
 
 <!-- ═══════════════ NGUỒN DỮ LIỆU ═══════════════ -->
 <details class="source-panel">
-  <summary>🔌 Nguồn dữ liệu Google AI Studio &amp; độ trễ — bấm để xem chi tiết</summary>
+  <summary>Nguồn dữ liệu Google AI Studio &amp; độ trễ — bấm để xem chi tiết</summary>
   <div class="source-grid">
     <div class="source-item"><span class="src-dot src-rt"></span><div><b>Token / call</b> — <span class="src-tag">usageMetadata</span> realtime. Tách prompt · cached · output · tool-use · thinking, kèm modality TEXT/IMG/AUDIO/VIDEO.</div></div>
     <div class="source-item"><span class="src-dot src-near"></span><div><b>Error &amp; latency</b> — <span class="src-tag">Cloud Monitoring</span> ≈30 phút. request_count theo 2xx/4xx/5xx, latency backend/overhead.</div></div>
@@ -549,11 +551,11 @@
     <select class="filter-select" id="f-user"></select>
   </div>
   <div class="filter-field">
-    <label>Provider</label>
+    <label for="f-provider">Provider</label>
     <select class="filter-select" id="f-provider"></select>
   </div>
   <div class="filter-field">
-    <label>Model</label>
+    <label for="f-model">Model</label>
     <select class="filter-select" id="f-model"></select>
   </div>
 
@@ -571,15 +573,15 @@
 
 <!-- ═══════════════ TABS ═══════════════ -->
 <div class="tabs">
-  <button class="tab active" data-tab="overview">📊 Tổng quan</button>
-  <button class="tab" data-tab="departments">🏢 Phòng ban &amp; User</button>
-  <button class="tab" data-tab="agents">🤖 Agents</button>
-  <button class="tab" data-tab="providers">🏭 Provider &amp; Model</button>
-  <button class="tab" data-tab="cost">💸 Chi phí</button>
-  <button class="tab" data-tab="performance">⚡ Hiệu năng</button>
-  <button class="tab" data-tab="setting">⚙ Setting</button>
-  <button class="tab" data-tab="connections">🔗 Kết nối agent</button>
-  <button class="tab" data-tab="agent-health">🩺 Sức khỏe Agent</button>
+  <button class="tab active" data-tab="overview">Tổng quan</button>
+  <button class="tab" data-tab="departments">Phòng ban &amp; User</button>
+  <button class="tab" data-tab="agents">Agents</button>
+  <button class="tab" data-tab="providers">Provider &amp; Model</button>
+  <button class="tab" data-tab="cost">Chi phí</button>
+  <button class="tab" data-tab="performance">Hiệu năng</button>
+  <button class="tab" data-tab="setting">Hạn mức</button>
+  <button class="tab" data-tab="connections">Kết nối agent</button>
+  <button class="tab" data-tab="agent-health">Sức khỏe Agent</button>
 </div>
 
 <div class="delta-legend">Cách đọc so sánh: <b>▲/▼ % KT</b> = tăng/giảm so với <b>kỳ trước</b>, <b>▲/▼ % CK</b> = so với <b>cùng kỳ năm trước</b>. Di chuột vào dòng để xem kỳ gốc và giá trị kỳ gốc → giá trị hiện tại.</div>
@@ -597,56 +599,56 @@
 
   <div class="metrics overview-kpis">
     <div class="metric-card">
-      <div class="metric-label">🤖 AI Agent (đang chạy / đã tạo)</div>
+      <div class="metric-label">AI Agent (đang chạy / đã tạo)</div>
       <div class="metric-value" id="m-ov-agents">—</div>
       <div class="metric-def"><b>= agent có ≥1 request ÷ tổng agent đã tạo.</b></div>
       <div class="delta-badge" id="d-ov-agents"></div>
       <div class="overview-kpi-insight" id="i-ov-agents">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">🏢 Số lượng phòng ban (phòng ban)</div>
+      <div class="metric-label">Số lượng phòng ban</div>
       <div class="metric-value" id="m-ov-units">—</div>
       <div class="metric-def"><b>= số lượng phòng ban có phát sinh request.</b></div>
       <div class="delta-badge" id="d-ov-units"></div>
       <div class="overview-kpi-insight" id="i-ov-units">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">👤 User hoạt động (user)</div>
+      <div class="metric-label">User hoạt động</div>
       <div class="metric-value" id="m-ov-users">—</div>
       <div class="metric-def"><b>= tài khoản có ≥1 request trong kỳ.</b></div>
       <div class="delta-badge" id="d-ov-users"></div>
       <div class="overview-kpi-insight" id="i-ov-users">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">💬 Tổng request (request)</div>
+      <div class="metric-label">Tổng request</div>
       <div class="metric-value" id="m-ov-requests">—</div>
       <div class="metric-def"><b>= Σ lượt gọi của mọi agent trong kỳ.</b></div>
       <div class="delta-badge" id="d-ov-requests"></div>
       <div class="overview-kpi-insight" id="i-ov-requests">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">🪙 Tổng token (token)</div>
+      <div class="metric-label">Tổng token</div>
       <div class="metric-value" id="m-ov-tokens">—</div>
       <div class="metric-def"><b>= Σ token vào + token ra.</b></div>
       <div class="delta-badge" id="d-ov-tokens"></div>
       <div class="overview-kpi-insight" id="i-ov-tokens">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">💰 Mức độ sử dụng (VNĐ)</div>
+      <div class="metric-label">Mức độ sử dụng (VNĐ)</div>
       <div class="metric-value" id="m-ov-cost">—</div>
       <div class="metric-def"><b>= Σ (token × đơn giá)</b> quy đổi theo tỷ giá cấu hình.</div>
       <div class="delta-badge" id="d-ov-cost"></div>
       <div class="overview-kpi-insight" id="i-ov-cost">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">🧮 Mức độ sử dụng trung bình của User (VNĐ/user)</div>
+      <div class="metric-label">Mức độ sử dụng trung bình của User (VNĐ/user)</div>
       <div class="metric-value" id="m-ov-costuser">—</div>
       <div class="metric-def"><b>= tổng mức độ sử dụng ÷ số user hoạt động.</b></div>
       <div class="delta-badge" id="d-ov-costuser"></div>
       <div class="overview-kpi-insight" id="i-ov-costuser">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">⚠️ Tỷ lệ lỗi (%)</div>
+      <div class="metric-label">Tỷ lệ lỗi (%)</div>
       <div class="metric-value" id="m-ov-error">—</div>
       <div class="metric-def"><b>= request lỗi ÷ tổng request</b> (bình quân theo request).</div>
       <div class="delta-badge" id="d-ov-error"></div>
@@ -759,17 +761,17 @@
 
   <div class="metrics dept-kpi-grid">
     <div class="metric-card">
-      <div class="metric-label">🏢 Số lượng phòng ban (phòng ban)</div>
+      <div class="metric-label">Số lượng phòng ban</div>
       <div class="metric-value" id="m-dep-count">—</div>
       <div class="metric-def"><b>= số lượng phòng ban có phát sinh request.</b></div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">👥 Số lượng user được cấp (user)</div>
+      <div class="metric-label">Số lượng user được cấp</div>
       <div class="metric-value" id="m-dep-users">—</div>
       <div class="metric-def"><b>= tổng số tài khoản được phân quyền</b> trong phạm vi đang lọc.</div>
     </div>
     <div class="metric-card ok metric-card-text">
-      <div class="metric-label">🏆 Phòng năng suất nhất (tên phòng ban)</div>
+      <div class="metric-label">Phòng năng suất nhất (tên phòng ban)</div>
       <div class="metric-value" id="m-dep-top">—</div>
       <div class="metric-def" id="m-dep-top-def">—</div>
     </div>
@@ -804,27 +806,27 @@
 
   <div class="metrics user-kpi-grid">
     <div class="metric-card">
-      <div class="metric-label">👥 Tổng số tài khoản (tài khoản)</div>
+      <div class="metric-label">Tổng số tài khoản</div>
       <div class="metric-value" id="m-us-total">—</div>
       <div class="metric-def" id="m-us-total-def">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">🏢 Số lượng phòng ban được cấp tài khoản (phòng ban)</div>
+      <div class="metric-label">Số lượng phòng ban được cấp tài khoản</div>
       <div class="metric-value" id="m-us-units">—</div>
       <div class="metric-def"><b>= số phòng ban có ≥1 tài khoản được cấp.</b> Các đội, vùng, chi nhánh, trung tâm được quy về phòng ban chủ quản.</div>
     </div>
     <div class="metric-card ok">
-      <div class="metric-label">📈 Tài khoản đang dùng (%)</div>
+      <div class="metric-label">Tài khoản đang dùng (%)</div>
       <div class="metric-value" id="m-us-adoption">—</div>
       <div class="metric-def" id="m-us-adoption-def">—</div>
     </div>
     <div class="metric-card warn">
-      <div class="metric-label">😴 Tỷ lệ tài khoản không được sử dụng (%)</div>
+      <div class="metric-label">Tỷ lệ tài khoản không được sử dụng (%)</div>
       <div class="metric-value" id="m-us-inactive">—</div>
       <div class="metric-def" id="m-us-inactive-def">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">🆕 Số lượng tài khoản cấp mới trong kỳ (tài khoản)</div>
+      <div class="metric-label">Số lượng tài khoản cấp mới trong kỳ</div>
       <div class="metric-value" id="m-us-new">—</div>
       <div class="metric-def" id="m-us-new-def">—</div>
     </div>
@@ -849,7 +851,7 @@
 
   <div class="user-bottom-grid">
     <div class="wf-chart">
-      <span class="wf-type">Line</span>
+      <span class="wf-type">Đường</span>
       <div class="wf-title">Người dùng hoạt động theo ngày</div>
       <div class="wf-q">Khoảng cách giữa tài khoản được cấp và số người dùng thực tế.</div>
       <div class="canvas-box user-dau-canvas"><canvas id="c-us-dau"></canvas></div>
@@ -857,7 +859,7 @@
     </div>
     <div class="wf-chart">
       <span class="wf-type">Cột</span>
-      <div class="wf-title">Tài khoản không sử dụng theo ngày (tài khoản)</div>
+      <div class="wf-title">Tài khoản không sử dụng theo ngày</div>
       <div class="canvas-box user-dau-canvas"><canvas id="c-us-idle"></canvas></div>
       <div class="wf-note" id="nt-us-idle"></div>
     </div>
@@ -875,7 +877,7 @@
         <span class="summary-chip active" id="user-active-chip">Đã dùng: —</span>
         <span class="summary-chip" id="user-total-chip">Tổng: —</span>
       </span>
-      <input type="search" id="dept-search" class="filter-select matrix-search" placeholder="Tìm tài khoản, login hoặc đơn vị…">
+      <input type="search" id="dept-search" class="filter-select matrix-search" placeholder="Tìm tài khoản, login hoặc đơn vị…" aria-label="Tìm tài khoản, login hoặc đơn vị">
       <button type="button" id="dept-expand" class="matrix-btn">Mở tất cả phòng ban</button>
     </div>
   </div>
@@ -912,17 +914,17 @@
 
 <!-- ═══════════════ TAB 3 — AGENTS ═══════════════ -->
 <div class="tab-content" id="agents">
-  <section class="chart-card" id="gateway-identities-panel" aria-label="Định danh qua Gateway">
-    <h3>Định danh qua Gateway</h3>
-    <p>Usage theo định danh đã gửi request, không phải danh bạ nhân viên đã cấp quyền.
+  <section class="section" id="gateway-identities-panel" aria-label="Định danh qua Gateway">
+    <h3 class="section-title">Định danh qua Gateway</h3>
+    <p class="quota-note">Usage theo định danh đã gửi request, không phải danh bạ nhân viên đã cấp quyền.
        Bảng này áp dụng bộ lọc Agent và khoảng ngày; chưa có thông tin phòng ban.</p>
-    <p id="gateway-identities-status" role="status" aria-live="polite">Đang tải…</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Agent</th><th>Định danh</th><th>Loại</th><th>Request thành công</th><th>Token</th></tr></thead>
+    <p class="quota-note" id="gateway-identities-status" role="status" aria-live="polite">Đang tải…</p>
+    <div class="table-container"><table>
+      <thead><tr><th>Agent</th><th>Định danh</th><th>Loại</th><th class="num">Request thành công</th><th class="num">Token</th></tr></thead>
       <tbody id="gateway-identities-rows"></tbody>
     </table></div>
-    <button type="button" id="gateway-identities-prev">Trang trước</button>
-    <button type="button" id="gateway-identities-next">Trang sau</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="gateway-identities-prev">Trang trước</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="gateway-identities-next">Trang sau</button>
   </section>
   <div class="insight-banner">
     <span class="insight-text"><b>Agent được dùng nhiều nhất</b>, <b>agent tiêu nhiều tài nguyên nhất</b> và <b>agent đã tạo nhưng bỏ không</b>.</span>
@@ -935,22 +937,22 @@
 
   <div class="metrics agent-kpi-grid">
     <div class="metric-card">
-      <div class="metric-label">🤖 AI Agent (đang chạy / đã tạo)</div>
+      <div class="metric-label">AI Agent (đang chạy / đã tạo)</div>
       <div class="metric-value" id="m-ag-active">—</div>
       <div class="metric-def"><b>= agent có ≥1 request</b> trong kỳ.</div>
     </div>
     <div class="metric-card warn">
-      <div class="metric-label">💤 Agent không được sử dụng (agent)</div>
+      <div class="metric-label">Agent không được sử dụng</div>
       <div class="metric-value" id="m-ag-idle">—</div>
       <div class="metric-def"><b>= agent 0 request trong kỳ.</b> Cân nhắc gỡ hoặc truyền thông lại.</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">📨 Tổng số lượng request (request)</div>
+      <div class="metric-label">Tổng số lượng request</div>
       <div class="metric-value" id="m-ag-req">—</div>
       <div class="metric-def"><b>= Σ request</b> của mọi agent trong kỳ.</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">🧮 Trung bình sử dụng mỗi Agent (VNĐ)</div>
+      <div class="metric-label">Trung bình sử dụng mỗi Agent (VNĐ)</div>
       <div class="metric-value" id="m-ag-cost">—</div>
       <div class="metric-def"><b>= tổng mức độ sử dụng ÷ số agent đang chạy.</b></div>
     </div>
@@ -985,7 +987,7 @@
   <div class="section-controls">
     <div class="section-title">Ma trận Phòng ban × Project</div>
     <div class="matrix-toolbar">
-      <input type="search" id="matrix-search" class="filter-select matrix-search" placeholder="Tìm tài khoản, login hoặc đơn vị…">
+      <input type="search" id="matrix-search" class="filter-select matrix-search" placeholder="Tìm tài khoản, login hoặc đơn vị…" aria-label="Tìm tài khoản, login hoặc đơn vị">
       <button type="button" id="matrix-expand" class="matrix-btn">Mở tất cả phòng ban</button>
     </div>
   </div>
@@ -1030,27 +1032,27 @@
 
   <div class="metrics provider-kpi-grid">
     <div class="metric-card">
-      <div class="metric-label">🏭 Số lượng nhà cung cấp (nhà cung cấp)</div>
+      <div class="metric-label">Số lượng nhà cung cấp</div>
       <div class="metric-value" id="m-pv-count">—</div>
       <div class="metric-def"><b>= nhà cung cấp có lưu lượng</b> trong kỳ.</div>
     </div>
     <div class="metric-card ok">
-      <div class="metric-label">🏆 Provider được ưa chuộng (%)</div>
+      <div class="metric-label">Provider được ưa chuộng (%)</div>
       <div class="metric-value" id="m-pv-share">—</div>
       <div class="metric-def" id="m-pv-share-def">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">🧩 Số lượng model có request của provider được ưa chuộng (model)</div>
+      <div class="metric-label">Số lượng model có request của provider được ưa chuộng</div>
       <div class="metric-value" id="m-pv-models">—</div>
       <div class="metric-def" id="m-pv-models-def">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">💰 Mức độ sử dụng (VNĐ)</div>
+      <div class="metric-label">Mức độ sử dụng (VNĐ)</div>
       <div class="metric-value" id="m-pv-cost">—</div>
       <div class="metric-def"><b>= mức sử dụng quy đổi từ token</b> theo bảng giá.</div>
     </div>
     <div class="metric-card ok">
-      <div class="metric-label">⚡ Thời gian phản hồi (giây)</div>
+      <div class="metric-label">Thời gian phản hồi (giây)</div>
       <div class="metric-value" id="m-pv-latency">—</div>
       <div class="metric-def"><b>= mốc 95% lượt gọi trả về nhanh hơn</b> (bình quân theo lượt gọi).</div>
     </div>
@@ -1086,22 +1088,22 @@
 
   <div class="metrics model-kpi-grid">
     <div class="metric-card">
-      <div class="metric-label">🧩 Tổng số model đã khai báo (model)</div>
+      <div class="metric-label">Tổng số model đã khai báo</div>
       <div class="metric-value" id="m-md-total">—</div>
       <div class="metric-def"><b>= số model trong bảng giá.</b> <span id="m-md-total-def">—</span></div>
     </div>
     <div class="metric-card warn">
-      <div class="metric-label">🚫 Model chưa được sử dụng (model)</div>
+      <div class="metric-label">Model chưa được sử dụng</div>
       <div class="metric-value" id="m-md-unused">—</div>
       <div class="metric-def" id="m-md-unused-def">—</div>
     </div>
     <div class="metric-card accent-green metric-card-text">
-      <div class="metric-label">💚 Model thân thiện nhất (tên model)</div>
+      <div class="metric-label">Model thân thiện nhất (tên model)</div>
       <div class="metric-value" id="m-md-cheap">—</div>
       <div class="metric-def" id="m-md-cheap-def">—</div>
     </div>
     <div class="metric-card danger metric-card-text">
-      <div class="metric-label">💸 Model có đơn giá cao nhất (tên model)</div>
+      <div class="metric-label">Model có đơn giá cao nhất (tên model)</div>
       <div class="metric-value" id="m-md-exp">—</div>
       <div class="metric-def" id="m-md-exp-def">—</div>
     </div>
@@ -1155,24 +1157,24 @@
 
   <div class="metrics cost-kpi-grid">
     <div class="metric-card">
-      <div class="metric-label">💰 Tổng chi phí (VNĐ)</div>
+      <div class="metric-label">Tổng chi phí (VNĐ)</div>
       <div class="metric-value" id="m-co-total">—</div>
       <div class="metric-def"><b>= Σ (token × đơn giá)</b> theo bảng giá, đã trừ ưu đãi. <span id="m-co-vnd">—</span></div>
       <div class="metric-src"><span class="src-dot src-batch"></span>BigQuery Billing · ≈1 ngày</div>
       <div class="delta-badge" id="d-co-total"></div>
     </div>
     <div class="metric-card warn">
-      <div class="metric-label">🧾 Đã dùng ngân sách (%)</div>
+      <div class="metric-label">Đã dùng ngân sách (%)</div>
       <div class="metric-value" id="m-co-budget">—</div>
       <div class="metric-def" id="m-co-budget-def">—</div>
     </div>
     <div class="metric-card">
-      <div class="metric-label">🧮 Chi phí / 1.000 lượt gọi (VNĐ)</div>
+      <div class="metric-label">Chi phí / 1.000 lượt gọi (VNĐ)</div>
       <div class="metric-value" id="m-co-perk">—</div>
       <div class="metric-def"><b>= tổng chi phí ÷ (tổng lượt gọi / 1.000).</b></div>
     </div>
     <div class="metric-card warn">
-      <div class="metric-label">🎯 Mức độ tập trung chi phí (%)</div>
+      <div class="metric-label">Mức độ tập trung chi phí (%)</div>
       <div class="metric-value" id="m-co-conc">—</div>
       <div class="metric-def"><b>= tỷ trọng chi phí của Top-2 agent.</b> Cao ⇒ rủi ro phụ thuộc.</div>
     </div>
@@ -1232,7 +1234,7 @@
        cấu hình, còn bảng này so agent với NHAU. Một agent chưa cấu hình ngân sách
        vẫn lọt vào đây được. -->
   <div class="overview-flow-head">
-    <h3><span class="flow-step">3</span>Agent tiêu vượt mặt bằng</h3>
+    <h3><span class="flow-step">4</span>Agent tiêu vượt mặt bằng</h3>
   </div>
 
   <div class="table-container">
@@ -1249,12 +1251,12 @@
 
   <!-- ④ BẢNG CHI TIẾT -->
   <div class="overview-flow-head">
-    <h3><span class="flow-step">4</span>Bảng chi phí chi tiết</h3>
+    <h3><span class="flow-step">5</span>Bảng chi phí chi tiết</h3>
   </div>
 
   <div class="section-controls">
     <div class="section-title">Bảng chi phí</div>
-    <div class="control-group"><label>Nhóm theo</label>
+    <div class="control-group"><label for="co-groupby">Nhóm theo</label>
       <select id="co-groupby"><option value="agent">Agent</option><option value="dept">Phòng ban</option><option value="model">Model</option></select></div>
   </div>
   <div class="table-container">
@@ -1290,7 +1292,7 @@
        chỗ với hai mức ngữ cảnh khác nhau. -->
   <div class="metrics perf-kpi-grid">
     <div class="metric-card ok">
-      <div class="metric-label">✅ Tỷ lệ thành công (%)</div>
+      <div class="metric-label">Tỷ lệ thành công (%)</div>
       <div class="metric-value" id="m-pf-success">—</div>
       <div class="metric-def"><b>= request thành công ÷ tổng request CÓ ĐO ĐƯỢC mã trả về.</b>
         Mẫu số không phải mọi lượt gọi: agent không đi qua Google thì không ai biết nó
@@ -1401,7 +1403,7 @@
           <p>Key thay thế có spend và hạn mức riêng. Khi hai key cùng hoạt động, có hai ngân sách độc lập.</p>
         </fieldset>
         <div class="connection-actions">
-          <button class="btn btn-secondary" type="submit" id="connection-preview">4. Lưu thành bản nháp &amp; Review</button>
+          <button class="btn btn-secondary" type="submit" id="connection-preview">4. Lưu thành bản nháp &amp; xem lại</button>
           <button class="btn btn-primary" type="button" id="connection-apply" disabled>5. Áp dụng</button>
         </div>
       </form>
@@ -1416,8 +1418,8 @@
           <h4>Thay đổi ngoài giao diện &amp; khôi phục sự cố</h4>
           <p>Dùng khi worker báo "drift" (file cấu hình bị sửa tay ngoài UI) hoặc một lần Áp dụng bị lỗi giữa chừng.</p>
       <div class="connection-actions"><button class="btn btn-secondary" type="button" id="connection-reconcile">So sánh với bản trước đó</button>
-        <button class="btn btn-secondary" type="button" id="connection-accept-drift" disabled>Chấp nhận baseline đã xem</button>
-        <button class="btn btn-secondary" type="button" id="connection-recover">Phục hồi operation bị lỗi</button></div>
+        <button class="btn btn-secondary" type="button" id="connection-accept-drift" disabled>Chấp nhận bản đã xem</button>
+        <button class="btn btn-secondary" type="button" id="connection-recover">Phục hồi thao tác bị lỗi</button></div>
         </div>
       </section>
       <section class="connection-card" aria-labelledby="connection-card-keys">
@@ -1438,7 +1440,7 @@
           <h4>Key đang hoạt động của hồ sơ</h4>
           <p>Chọn một key rồi đặt hạn mức hoặc thu hồi riêng key đó. Thay key (rotate): Sinh Virtual key mới, cập nhật agent, sau đó chọn key cũ và Thu hồi.</p>
           <div class="connection-actions">
-            <label>Virtual Key <select class="filter-select" id="connection-key-select"><option value="">Chọn key managed</option></select></label>
+            <label>Virtual Key <select class="filter-select" id="connection-key-select"><option value="">Chọn key</option></select></label>
             <button class="btn btn-secondary" type="button" id="connection-budget">Đặt hạn mức cho key đã chọn</button>
             <button class="btn btn-secondary" type="button" id="connection-revoke-one">Thu hồi key đã chọn</button>
             <button class="btn btn-secondary" type="button" id="connection-revoke">Thu hồi tất cả key đã quản lý</button>
@@ -1483,7 +1485,7 @@
 <div class="tab-content" id="agent-health">
   <!-- Dùng chung khung và style với tab Kết nối agent (connections-panel, connection-card). -->
   <section id="agent-health-panel" class="section connections-panel agent-health" aria-label="Sức khỏe Agent">
-    <h2 class="section-title">🩺 Sức khỏe Agent</h2>
+    <h2 class="section-title">Sức khỏe Agent</h2>
     <p>Mỗi ngày, vào giờ đặt bên dưới (giờ Việt Nam), hệ thống gọi API của từng agent để kiểm tra agent còn
        trả lời được và luồng gọi model còn chạy. "Chạy ngay" kiểm tra ngay lập tức và không ảnh hưởng tới lịch.
        Mỗi lần chạy có gọi LLM thật, nên tốn một ít chi phí.</p>
@@ -1495,7 +1497,7 @@
       </header>
       <form id="agent-health-admin" class="connection-actions">
         <label class="agent-health-time">Giờ chạy (giờ VN) <input class="text-input" name="run_at" type="time" step="60" required></label>
-        <button class="btn btn-secondary" type="submit" id="agent-health-apply">Apply</button>
+        <button class="btn btn-secondary" type="submit" id="agent-health-apply">Lưu giờ chạy</button>
         <button class="btn btn-primary" type="button" id="agent-health-run">▶ Chạy ngay</button>
       </form>
       <div id="agent-health-progress" class="agent-health-progress" hidden>
@@ -1508,7 +1510,7 @@
         <h3 id="agent-health-card-result">Kết quả lần chạy gần nhất</h3>
         <p id="agent-health-status" role="status" aria-live="polite">Đang tải…</p>
       </header>
-      <div class="table-wrap"><table class="agent-health-table">
+      <div class="table-container"><table class="agent-health-table">
         <thead><tr><th>Agent</th><th>Phép kiểm</th><th>Kết quả</th><th>HTTP</th><th>Thời gian (ms)</th><th>Lý do</th></tr></thead>
         <tbody id="agent-health-rows"></tbody>
       </table></div>
@@ -1539,7 +1541,7 @@
     </table>
   </div>
 
-  <div class="overview-flow-head"><h3><span class="flow-step">2</span>Lịch sử nạp</h3></div>
+  <div class="overview-flow-head"><h3>Lịch sử nạp</h3></div>
   <div class="table-container">
     <table class="quota-log-table">
       <thead><tr>

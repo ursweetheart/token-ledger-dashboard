@@ -612,7 +612,7 @@ function fmtCompactNum(n){
 function usageCompact(usdValue){ return fmtCompactNum(toVnd(usdValue)); }
 // Ngày theo định dạng dd/mm/yyyy dùng cho tiêu đề và dòng "Kỳ dữ liệu".
 function fmtDateUS(iso){
-  var p=String(iso==null?"":iso).split("-");
+  var p=String(iso==null?"":iso).slice(0,10).split("-");
   return p.length===3 ? (p[2]+"/"+p[1]+"/"+p[0]) : String(iso);
 }
 function usd(n){ return num(n).toLocaleString("vi-VN",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:2}); }
@@ -1715,11 +1715,17 @@ function chart(id, cfg){
   if(typeof Chart === "undefined") return;
   var cv = document.getElementById(id); if(!cv) return;
   if(charts[id]) charts[id].destroy();
+  var box=cv.closest(".canvas-box"), title=(cv.closest(".wf-chart")||document).querySelector(".wf-title");
+  if(box) box.hidden=false;
+  cv.setAttribute("role","img");
+  if(title) cv.setAttribute("aria-label","Biểu đồ: "+title.textContent);
   charts[id] = new Chart(cv.getContext("2d"), cfg);
 }
 /* Huỷ chart và nêu rõ lý do trống, thay vì để lại canvas rỗng không giải thích. */
 function emptyChart(canvasId, legendId, message){
   if(charts[canvasId]){ charts[canvasId].destroy(); delete charts[canvasId]; }
+  var cv=document.getElementById(canvasId), box=cv&&cv.closest(".canvas-box");
+  if(box) box.hidden=true;
   if(legendId) set(legendId, "<span class='metric-na'>"+esc(message)+"</span>");
 }
 function gridColor(){ return currentTheme()==="light" ? "#e2e8f0" : "#1e293b"; }
@@ -1845,7 +1851,8 @@ function renderOverview(rows){
   var prevActive=groupAgg(prevRows,function(r){return r.a;}).filter(function(g){return g.r>0;});
   var created=allAgents().length;
   var byUnit=groupAgg(rows.filter(function(r){return r.d&&r.d!=="—";}),function(r){return r.d;}).filter(function(g){return g.r>0;});
-  var prevUnits=groupAgg(prevRows.filter(function(r){return r.d&&r.d!=="—";}),function(r){return r.d;}).filter(function(g){return g.r>0;});
+  // Không có kỳ gốc: số theo tài khoản chỉ có cho kỳ đang chọn (xem `users` bên dưới).
+  var deptCount=activeDeptCount(rows);
   var accounts=filterAccounts(), activeUsers=accounts.filter(function(u){return u.active&&!u.disabled;}).length;
   var inactiveUsers=accounts.length-activeUsers;
   var costPerUser=activeUsers?A.cost/activeUsers:0;
@@ -1897,9 +1904,9 @@ function renderOverview(rows){
 
   renderKpiCard(kpiView({
     id:"units", valueId:"m-ov-units", deltaId:"d-ov-units", insightId:"i-ov-units",
-    value:byUnit.length, display:fmtCompactNum(byUnit.length), unit:"phòng ban", formatter:fmt,
+    value:deptCount, display:fmtCompactNum(deptCount), unit:"phòng ban", formatter:fmt,
     definition:"= số lượng phòng ban có phát sinh request.",
-    comparison:{basis:"KT", current:byUnit.length, baseline:deltaBaseline(prevUnits.length)},
+    comparison:{basis:"KT", current:deptCount, baseline:deltaBaseline(null)},
     status:"none",
     driver:topUnit?esc(topUnit.key)+" dẫn đầu, chiếm "+pct(topUnit.cost,A.cost).toFixed(0)+"% mức sử dụng."
                   :"Chưa có phòng ban phát sinh sử dụng.",
@@ -2014,8 +2021,8 @@ function renderOverview(rows){
   /* Không request nào thì KHÔNG có tỷ lệ để mà hiện. `aggregate()` trả `er = 0`
      khi `r = 0`, nên "100-er" sẽ ra 100% - một kỳ không ai gọi trông thành một kỳ
      hoàn hảo. Cùng lý do với chuỗi `success` trong trendSeries(). */
-  set("ov-success-total",A.r?fmtDecimal(100-A.er,2)+"% thành công":"Chưa có request nào");
-  set("ov-success-value",(100-A.er).toFixed(1)+"%");
+  set("ov-success-total",!A.r?"Chưa có request nào":A.codeAvailable?fmtDecimal(100-A.er,2)+"% thành công":"Chưa có dữ liệu");
+  set("ov-success-value",A.codeAvailable?(100-A.er).toFixed(1)+"%":"—");
 
   renderOverviewDetail(rows,active);
   renderOverviewAlerts(A,rows,active,topAgent,inactiveUsers);
@@ -2091,7 +2098,7 @@ function overviewDeptRows(agentKey, agentRows){
             // Tỷ lệ lỗi đo ở mức (ngày, agent), KHÔNG có chiều phòng ban. Dùng
             // chung con số của agent và nói rõ trong tooltip, thay vì bịa ra một
             // tỷ lệ riêng cho từng phòng.
-            er:num(g.er), erKeAgent:true,
+            er:num(g.er), codeAvailable:g.codeAvailable, erKeAgent:true,
             tienChiaTheoRequest:true, laChuaQuyDuoc:!!laConLai};
   }
 
@@ -2107,6 +2114,17 @@ function overviewDeptRows(agentKey, agentRows){
   }
   return out;
 }
+/* Phòng ban có request, gộp hai nguồn: theo tài khoản, và theo nhãn của agent cho phần
+   không quy được về người. Hai tab từng đếm mỗi tab một nguồn nên ra hai số khác nhau. */
+function activeDeptCount(rows){
+  var names={};
+  groupAgg(rows,function(r){return r.a;}).forEach(function(g){
+    overviewDeptRows(g.key,rows.filter(function(r){return r.a===g.key;})).forEach(function(d){
+      if(d.r>0&&!d.laChuaQuyDuoc&&d.key!=="—") names[d.key]=true;
+    });
+  });
+  return Object.keys(names).length;
+}
 function renderOverviewDetail(rows,active){
   var agents=active.slice().sort(function(a,b){return b.cost-a.cost;});
   var html="", totals={u:0,r:0,tokens:0,cost:0,erW:0,costEst:0,costRowsInv:0,costEstNoBilling:0,costEstLate:0};
@@ -2120,7 +2138,7 @@ function renderOverviewDetail(rows,active){
         return (b.cost-a.cost)||(b.r-a.r)||a.key.localeCompare(b.key,"vi");
       });
     if(!byDept.length) return;
-    totals.u+=g.u; totals.r+=g.r; totals.tokens+=g.tokens; totals.cost+=g.cost; totals.erW+=g.er*g.r;
+    totals.u+=g.u; totals.r+=g.r; totals.tokens+=g.tokens; totals.cost+=g.cost; totals.erW+=g.er*g.r; totals.codeAvailable=totals.codeAvailable||g.codeAvailable;
     // Cộng cả phần suy ra: quên hai dòng này thì hàng Tổng cộng KHÔNG BAO GIỜ
     // mang dấu `≈`, và đó là kiểu hỏng không ném lỗi - chỉ im lặng nói thiếu.
     totals.costEst+=num(g.costEst); totals.costRowsInv+=num(g.costRowsInv);
@@ -2152,9 +2170,9 @@ function renderOverviewDetail(rows,active){
         "<td class='num"+(d.er>=2?" text-red":"")+"'"+
           (d.erKeAgent?" title='"+esc("Tỷ lệ lỗi đo ở mức (ngày, agent), không có"
             +" chiều phòng ban — đây là tỷ lệ của cả agent.")+"'":"")+">"+
-          d.er.toFixed(1)+"%</td>"+
+          (d.codeAvailable?d.er.toFixed(1)+"%":"—")+"</td>"+
         // Không có request thì không có cơ sở đo độ ổn định — để trống thay vì 100%.
-        "<td>"+(d.r>0
+        "<td>"+(d.r>0&&d.codeAvailable
           ?"<div class='overview-success-cell'><span><i style='width:"+stable.toFixed(1)+"%'></i></span><b>"+stable.toFixed(1)+"%</b></div>"
           :"<span class='subtle'>—</span>")+"</td>"+
       "</tr>";
@@ -2165,8 +2183,8 @@ function renderOverviewDetail(rows,active){
     html+="<tr class='detail-total-row'><td>Tổng cộng</td><td>"+fmt(agents.length)+" AI Agent</td>"+
       "<td class='num'>"+fmt(totals.u)+"</td><td class='num'>"+fmtCompactNum(totals.r)+"</td>"+
       "<td class='num' title='"+esc(fmtTokFull(totals.tokens))+"'>"+fmtCompactNum(totals.tokens)+"</td>"+
-      "<td class='num cost' title='"+esc(costProvenanceTitle(totals.cost,totals))+"'>"+(costIsMarked(totals.cost,totals.costEst)?"≈ ":"")+moneyCompact(totals.cost)+"</td>"+"<td class='num'>"+totalEr.toFixed(1)+"%</td>"+
-      "<td><div class='overview-success-cell'><span><i style='width:"+totalStable.toFixed(1)+"%'></i></span><b>"+totalStable.toFixed(1)+"%</b></div></td></tr>";
+      "<td class='num cost' title='"+esc(costProvenanceTitle(totals.cost,totals))+"'>"+(costIsMarked(totals.cost,totals.costEst)?"≈ ":"")+moneyCompact(totals.cost)+"</td>"+"<td class='num'>"+(totals.codeAvailable?totalEr.toFixed(1)+"%":"—")+"</td>"+
+      "<td>"+(totals.codeAvailable?"<div class='overview-success-cell'><span><i style='width:"+totalStable.toFixed(1)+"%'></i></span><b>"+totalStable.toFixed(1)+"%</b></div>":"<span class='subtle'>—</span>")+"</td></tr>";
   }
   set("ov-detail-tbody",html||emptyRow(8));
 }
@@ -2194,17 +2212,17 @@ function renderOverviewAlerts(A,rows,active,topAgent,inactiveUsers){
   // Cùng thước đo với donut "Phân bố mức độ sử dụng theo AI Agent": token.
   var topToken=active.slice().sort(function(a,b){return b.tokens-a.tokens;})[0];
   alerts.push({
-    cls:errTop&&errTop.er>=2?"danger":errTop&&errTop.er>0?"warning":"ok",
-    icon:errTop&&errTop.er>0?"⚠":"✓",
-    title:errTop&&errTop.er>0?"Agent có tỷ lệ lỗi cao":"Tỷ lệ lỗi ổn định",
-    text:errTop&&errTop.er>0?errTop.key+" đang ở mức "+errTop.er.toFixed(1)+"%.":"Mức độ ổn định toàn hệ thống đạt "+(100-A.er).toFixed(1)+"%."
+    cls:!A.codeAvailable?"info":errTop&&errTop.er>=2?"danger":errTop&&errTop.er>0?"warning":"ok",
+    icon:!A.codeAvailable?"ℹ":errTop&&errTop.er>0?"⚠":"✓",
+    title:!A.codeAvailable?"Chưa đo được tỷ lệ lỗi":errTop&&errTop.er>0?"Agent có tỷ lệ lỗi cao":"Tỷ lệ lỗi ổn định",
+    text:!A.codeAvailable?"Không nguồn nào của kỳ này ghi mã trả về.":errTop&&errTop.er>0?errTop.key+" đang ở mức "+errTop.er.toFixed(1)+"%.":"Mức độ ổn định toàn hệ thống đạt "+(100-A.er).toFixed(1)+"%."
   });
   alerts.push({
     cls:topToken&&pct(topToken.tokens,A.tokens)>=40?"warning":"info",icon:"●",title:"Mức tập trung sử dụng",
     text:topToken?topToken.key+" chiếm "+pct(topToken.tokens,A.tokens).toFixed(0)+"% tổng token.":"Chưa có dữ liệu sử dụng."
   });
   alerts.push({
-    cls:inactiveUsers>0?"info":"ok",icon:"👤",title:"Tài khoản không hoạt động",
+    cls:inactiveUsers>0?"info":"ok",icon:"ℹ",title:"Tài khoản không hoạt động",
     text:fmt(inactiveUsers)+" tài khoản chưa phát sinh hoạt động; xem danh sách tại tab User."
   });
   set("ov-alerts",alerts.map(function(a){
@@ -2216,8 +2234,10 @@ function chartsOverview(rows){
   mkOverviewLine("c-ov-cost-trend",tl.labels,tl.cost,"money","#38bdf8");
   mkOverviewLine("c-ov-token-trend",tl.labels,tl.tokens,"tokens","#84cc16");
   mkOverviewLine("c-ov-request-trend",tl.labels,tl.requests,"number","#a78bfa");
-  mkOverviewLine("c-ov-success-trend",tl.labels,tl.success,"percent","#22c55e");
-  mkDonut("c-ov-success",["Trả kết quả tốt","Lỗi"],[Math.max(0,100-A.er),Math.max(0,A.er)],null,function(v){return v.toFixed(1)+"%";},["#22c55e","#ef4444"]);
+  if(!A.codeAvailable) emptyChart("c-ov-success-trend");
+  else mkOverviewLine("c-ov-success-trend",tl.labels,tl.success,"percent","#22c55e");
+  if(!A.codeAvailable) emptyChart("c-ov-success");
+  else mkDonut("c-ov-success",["Trả kết quả tốt","Lỗi"],[Math.max(0,100-A.er),Math.max(0,A.er)],null,function(v){return v.toFixed(1)+"%";},["#22c55e","#ef4444"]);
   /* THEO TOKEN, đủ MỌI agent (đổi 05/11/2026). Trước đó chia theo tiền, lọc
      `cost>0` và cắt 8 phần, nên Ralli - 109,8 triệu token, 8% tổng - biến mất:
      Ralli chưa nối Google Billing và model của nó chưa có giá, nên tiền là
@@ -2289,7 +2309,7 @@ function trendSeries(){
        `er = 0` khi `r = 0`, nên 100-er sẽ ra 100% - một ngày không ai gọi trông
        thành một ngày hoàn hảo. Chart.js vẽ `null` thành chỗ đứt, đúng nghĩa
        "không đo được". */
-    success:aggs.map(function(a){return a.r?+(100-a.er).toFixed(2):null;})
+    success:aggs.map(function(a){return a.codeAvailable?+(100-a.er).toFixed(2):null;})
   };
 }
 
@@ -2474,16 +2494,16 @@ function buildDeptUsageIndex(rows){
        của nó là suy ra, mà màn hình không nói gì. */
     var est = (r.cost == null) ? c : 0;
     unitPath(u.id).forEach(function(n){
-      var m=map[n.id]||(map[n.id]={r:0,ti:0,to:0,cached:0,tokens:0,cost:0,costEst:0,erW:0,rowCount:0,agentSet:{}});
+      var m=map[n.id]||(map[n.id]={r:0,ti:0,to:0,cached:0,tokens:0,cost:0,costEst:0,erW:0,eKnown:0,rowCount:0,agentSet:{}});
       m.r+=rq; m.ti+=ti; m.to+=to; m.cached+=ca; m.cost+=c; m.costEst+=est;
-      m.erW+=erW; m.rowCount++;
+      m.erW+=erW; m.eKnown+=num(r.eKnown); m.rowCount++;
       if(r.a) m.agentSet[r.a]=1;
     });
   });
   Object.keys(map).forEach(function(id){
     var m=map[id];
     // Cùng lý do với aggregate(): token cache của hoá đơn nằm ngoài input.
-    m.tokens=m.ti+m.to+m.cached; m.er=m.r?m.erW/m.r:0;
+    m.tokens=m.ti+m.to+m.cached; m.er=m.r?m.erW/m.r:0; m.codeAvailable=m.eKnown>0;
     m.agents=Object.keys(m.agentSet).length;
   });
   return map;
@@ -2575,7 +2595,7 @@ function deptMeta(row){
 function deptRowHtml(row, usageIndex, light){
   var cls="mx-row mx-d"+row.depth+" mx-"+row.tier+(row.open?" mx-open":"")+
     (row.expandable?" mx-clickable":"");
-  var html="<tr class='"+cls+"'"+(row.expandable?" data-unit='"+esc(row.key)+"'":"")+">"+
+  var html="<tr class='"+cls+"'"+(row.expandable?" data-unit='"+esc(row.key)+"' tabindex='0' aria-expanded='"+!!row.open+"'":"")+">"+
     "<td class='mx-name' style='"+matrixNameStyle(row,light)+"'>"+
     (row.depth>1?"<i class='mx-elbow' style='left:"+matrixGuideX(row.depth-1)+"px'></i>":"")+
     "<span class='drill-caret"+(row.expandable?"":" drill-leaf")+"'>"+
@@ -2619,7 +2639,7 @@ function deptRowHtml(row, usageIndex, light){
     "<td class='num'>"+fmt(g.r)+"</td>"+
     "<td class='num' title='"+esc(fmtTokFull(g.tokens))+"'>"+fmtCompactNum(g.tokens)+"</td>"+
     deptCostCell(m, g)+
-    "<td class='num"+(g.er>2?" text-red":"")+"'>"+num(g.er).toFixed(1)+"%</td>"+
+    "<td class='num"+(g.er>2?" text-red":"")+"'>"+(g.codeAvailable?num(g.er).toFixed(1)+"%":"—")+"</td>"+
     naCell()+"</tr>";
   return html;
 }
@@ -2725,7 +2745,7 @@ function renderDepartments(rows){
   // đếm hai tập khác nhau, và tỷ lệ hiện ra không nói về cái gì cả.
   var tongQuyDuoc=xepHang.reduce(function(t,x){ return t+x.r; },0);
 
-  set("m-dep-count", coHoatDong.length);
+  set("m-dep-count", activeDeptCount(rows));
   if(coHoatDong.length){
     set("m-dep-top", esc(coHoatDong[0].unit.name));
     set("m-dep-top-def", "<b>"+fmt(coHoatDong[0].r)+" request · "+
@@ -2868,7 +2888,7 @@ function renderAgents(rows){
     var dept = g.depts[0]||"—";
     return "<tr><td"+(idle?" class='subtle'":"")+">"+esc(g.key)+"</td><td class='subtle'>"+esc(dept)+"</td><td class='agent-model-cell"+(idle?" subtle":"")+"'>"+model+"</td>"+
       "<td class='num"+(idle?" subtle":"")+"'>"+(idle?"0":fmt(g.u))+"</td><td class='num"+(idle?" subtle":"")+"'>"+fmt(g.r)+"</td>"+
-      "<td class='num"+(idle?" subtle":"")+"' title='"+esc(fmtTokFull(g.tokens))+"'>"+(idle?"0":fmtTok(g.tokens))+"</td><td class='num"+(g.er>2?" text-red":(idle?" subtle":""))+"'>"+(idle?"—":fmtDecimal(g.er,1)+"%")+"</td>"+
+      "<td class='num"+(idle?" subtle":"")+"' title='"+esc(fmtTokFull(g.tokens))+"'>"+(idle?"0":fmtTok(g.tokens))+"</td><td class='num"+(g.er>2?" text-red":(idle?" subtle":""))+"'>"+(idle||!g.codeAvailable?"—":fmtDecimal(g.er,1)+"%")+"</td>"+
       "<td class='num"+(idle?" subtle":"")+"'>"+(idle||!g.latAvailable?"—":fmtDecimal(g.lat,1)+"s")+"</td>"+
       "<td>"+(idle?"<span class='badge badge-inactive'>Chưa dùng</span>":"<span class='badge badge-active'>Đang chạy</span>")+"</td></tr>";
   }).join("") || emptyRow(9));
@@ -3231,7 +3251,7 @@ function matrixMeta(row){
 function matrixCellHtml(value, max, light, extraClass){
   var norm=max?value/max:0;
   var txt=value>0 ? (value>=100000 ? fmtDecimal(value/1000,0)+" nghìn" : fmt(value)) : "·";
-  var col=value>0 ? (light?"#1e293b":"#e2e8f0") : (light?"#94a3b8":"#475569");
+  var col=value>0 ? (light?"#1e293b":"#fff") : (light?"#475569":"#94a3b8");
   return "<td class='hm-cell"+(extraClass?" "+extraClass:"")+"' style='background:"+
     intensityColor(norm,light)+";color:"+col+"'"+
     (value>0?" title='"+esc(fmt(value)+" request")+"'":"")+">"+txt+"</td>";
@@ -3277,7 +3297,7 @@ function renderMatrixTree(rows, agents){
   rows.forEach(function(row){
     var cls="mx-row mx-d"+row.depth+" mx-"+row.tier+(row.open?" mx-open":"")+
       (row.expandable?" mx-clickable":"");
-    html+="<tr class='"+cls+"'"+(row.expandable?" data-unit='"+esc(row.key)+"'":"")+">"+
+    html+="<tr class='"+cls+"'"+(row.expandable?" data-unit='"+esc(row.key)+"' tabindex='0' aria-expanded='"+!!row.open+"'":"")+">"+
       "<td class='mx-name' style='"+matrixNameStyle(row,light)+"'>"+
       (row.depth>1?"<i class='mx-elbow' style='left:"+matrixGuideX(row.depth-1)+"px'></i>":"")+
       "<span class='drill-caret"+(row.expandable?"":" drill-leaf")+"'>"+
@@ -3458,7 +3478,7 @@ function pmNumCells(g, priceHtml){
     "<td class='num' title='"+esc(g?fmtTokFull(g.to):"0 token")+"'>"+(g?fmtCompactNum(g.to):"0")+"</td>"+
     "<td class='num cost' title='"+esc(g?usdReference(g.cost):"")+"'>"+moneyCompact(g?g.cost:0)+"</td>"+
     "<td class='num subtle'>"+priceHtml+"</td>"+
-    "<td class='num"+(g&&g.er>2?" text-red":"")+"'>"+(idle?"<span class='subtle'>—</span>":fmtDecimal(g.er,1)+"%")+"</td>";
+    "<td class='num"+(g&&g.er>2?" text-red":"")+"'>"+(idle||!g.codeAvailable?"<span class='subtle'>—</span>":fmtDecimal(g.er,1)+"%")+"</td>";
 }
 function renderProviderModelTree(rows){
   var table=document.getElementById("pm-tree-table"); if(!table) return;
@@ -3473,7 +3493,7 @@ function renderProviderModelTree(rows){
     var g=idx.byProv[p], list=idx.models[p], open=pmIsOpen(p);
     var used=list.filter(function(m){ var mg=idx.byModel[m]; return mg&&(mg.r>0||mg.tokens>0); }).length;
     shownProv++;
-    html+="<tr class='mx-row mx-d1 mx-root mx-clickable' data-pm='"+esc(p)+"'>"+
+    html+="<tr class='mx-row mx-d1 mx-root mx-clickable' data-pm='"+esc(p)+"' tabindex='0' aria-expanded='"+!!open+"'>"+
       "<td class='mx-name' style='"+matrixNameStyle({depth:1,group:i,guides:[]},light)+"'>"+
       "<span class='drill-caret'>"+(open?"▼":"▶")+"</span>"+
       "<span class='mx-text'><span class='mx-label'>"+
@@ -4124,7 +4144,7 @@ function buildHeatmap(tableId, cols, rows, matrix){
     (matrix[ri]||[]).forEach(function(v){
       var norm = max? v/max:0;
     var txt = v>0 ? (v>=1000?fmtDecimal(v/1000,1)+" nghìn":fmt(v)) : "·";
-      var col = v>0 ? (light ? "#1e293b" : "#e2e8f0") : (light ? "#94a3b8" : "#475569");
+      var col = v>0 ? (light ? "#1e293b" : "#fff") : (light ? "#475569" : "#94a3b8");
       html += "<td class='hm-cell' style='background:"+intensityColor(norm,light)+";color:"+col+"'>"+txt+"</td>";
     });
     html += "</tr>";
@@ -4543,7 +4563,7 @@ function renderPricing(){
       head.appendChild(title);
 
       var keySpan=document.createElement('span');
-      keySpan.style.fontSize='11px'; keySpan.style.color='#64748b'; keySpan.textContent='(' + row.catalog_key + ')';
+      keySpan.style.fontSize='12px'; keySpan.style.color='#64748b'; keySpan.textContent='(' + row.catalog_key + ')';
       head.appendChild(keySpan);
 
       var prov=document.createElement('span'); prov.className='pricing-badge';
@@ -4645,7 +4665,7 @@ function exportCSV(){
     var nguon = r.cost!=null ? (r._source==='gateway'?'Gateway recorded':'hoá đơn')
               : (costOrNull(r)!=null ? "suy từ bảng giá" : "không tính được");
     lines.push([period,r.a,r.d,r.m,modelProvider(r.m),r.u,r.c,r.ti,r.to,r.r,
-                num(r.er).toFixed(2),costOrNull(r)==null?null:costOrNull(r).toFixed(6),costOrNull(r)==null?null:toVnd(costOrNull(r)),VND_RATE,
+                num(r.eKnown)?num(r.er).toFixed(2):null,costOrNull(r)==null?null:costOrNull(r).toFixed(6),costOrNull(r)==null?null:toVnd(costOrNull(r)),VND_RATE,
                 nguon,r.day,r.cost,r.estimated_cost_usd,r.estimate_source,r.estimate_status,r.price_version_id,r.priced_rows,r.unpriced_rows].map(csv).join(","));
   });
   var blob=new Blob(["﻿"+lines.join("\n")],{type:"text/csv;charset=utf-8;"});
@@ -4844,6 +4864,7 @@ function quotaEditor(row){
   /* Chặn KHÔNG đọc ô nhập: nó luôn là 0. Đọc ô nhập ở đây thì một con số còn sót
      trong ô sẽ đổi nghĩa của nút, đúng cái bẫy mà ba nút này tránh. */
   blockBtn.onclick = function(){
+    if(!window.confirm("Chặn khoá " + row.key_alias + "? Agent dùng khoá này sẽ ngừng gọi được model.")) return;
     run(window.TokenLedgerAPI.quotaSet, 0,
         "Đã chặn. Gõ số rồi bấm Đặt thành để mở lại.");
   };
@@ -4943,6 +4964,16 @@ function init(){
   document.querySelectorAll(".tab-content").forEach(function(c){ c.classList.toggle("active", c.id===activeTab); });
 
   // toolbar buttons
+  /* Hàng bung/thu bấm được bằng Enter hoặc Space. Bảng vẽ lại sau mỗi lần bấm nên phải
+     trả focus về đúng hàng đó, không thì bàn phím bị ném về đầu trang. */
+  document.addEventListener("keydown", function(e){
+    var tr=e.target;
+    if((e.key!=="Enter"&&e.key!==" ")||!tr.matches||!tr.matches("tr.mx-clickable")) return;
+    e.preventDefault();
+    var attr=tr.hasAttribute("data-pm")?"data-pm":"data-unit", key=tr.getAttribute(attr), table=tr.closest("table");
+    tr.click();
+    table.querySelectorAll("tr["+attr+"]").forEach(function(r){ if(r.getAttribute(attr)===key) r.focus(); });
+  });
   document.getElementById("btn-config").onclick=function(){ var panel=document.getElementById("pricing-panel"); if(!leavePricing())return; panel.classList.toggle("open"); if(panel.classList.contains('open')){renderPricing();renderPricingSync();renderPricingProviders();} };
   document.getElementById("btn-export").onclick=exportCSV;
   var themeBtn=document.getElementById("btn-theme");
