@@ -10,9 +10,9 @@ chuyển request đi, cho tới khi có người nạp thêm. **Không tự đ�
 
 ---
 
-## 1. Dùng tab Setting
+## 1. Dùng tab Hạn mức
 
-Mở dashboard → tab **⚙ Setting**. Mỗi khoá agent một dòng.
+Mở dashboard → tab **Hạn mức**. Mỗi khoá agent một dòng.
 
 | Cột | Nghĩa |
 |---|---|
@@ -169,7 +169,7 @@ Nhìn hai thứ: khoá nào **thiếu tag**, và khoá nào **trùng tag** với
 khoá cùng tag nghĩa là cùng một agent — đặt hạn mức cho một khoá **không** chặn
 những khoá kia.
 
-### Bước 6 — nhập hạn mức ở tab Setting
+### Bước 6 — nhập hạn mức ở tab Hạn mức
 
 Đặt cho mọi khoá đang dùng. Khoá cũ không ai dùng thì bấm **Chặn**.
 
@@ -193,7 +193,7 @@ bị chặn.
 ## 5b. Bảy điều phải biết khi dùng
 
 1. **Hạn mức gắn với KHOÁ, không gắn với agent.** Một agent có ba khoá thì phải
-   đặt cả ba. Tab Setting sẽ hiện dòng vàng khi gặp trường hợp này.
+   đặt cả ba. Tab Hạn mức sẽ hiện dòng vàng khi gặp trường hợp này.
 2. **Số "đã tiêu" chậm tới 5 phút.** Vừa gọi xong mà số chưa nhúc nhích là bình
    thường.
 3. **Luôn vượt một khoản nhỏ.** Giá của một request chỉ biết sau khi gọi xong,
