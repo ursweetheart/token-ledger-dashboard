@@ -340,6 +340,12 @@ services:
       CONNECTION_ADMIN_DSN: ${CONNECTION_ADMIN_DSN:-}
       CONNECTION_WORKER_URL: ${CONNECTION_WORKER_URL:-}
       CONNECTION_WORKER_KEY: ${CONNECTION_WORKER_KEY:-}
+      # Admin login. The file is written by set-admin-password.ps1; no file, no admin login.
+      ADMIN_ACCOUNT_FILE: /run/admin/account.json
+    volumes:
+      # The directory, not the file: a single-file mount would keep serving the old
+      # password after the file is replaced.
+      - ./.local/admin:/run/admin:ro
     ports:
       # Side door, keeps the old habit working: opening web/index.html over
       # file:// still loads. The main door is nginx on 8080.

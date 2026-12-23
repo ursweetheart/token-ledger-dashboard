@@ -24,7 +24,7 @@ const ROOT = path.resolve(__dirname, "..");
 /* Key store name is `KEY_PREFIX + base()` (api.js), and since 29/08 `base()`
    depends on the protocol. This must follow the same rule. */
 const khoTen = (protocol) =>
-  "tokenledger.key:" + (protocol === "file:" ? "http://127.0.0.1:8000" : "");
+  "tokenledger.admin:" + (protocol === "file:" ? "http://127.0.0.1:8000" : "");
 const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
 
 /* Danh sách id lấy từ CHÍNH index.html: thiếu id nào là lỗi thật của mã nguồn,
@@ -80,14 +80,16 @@ function runDashboard(protocol, fakeFetch, khoa = "khoa-gia-cho-phep-kiem", sear
   };
   /* Tên kho khoá GẮN VỚI ĐỊA CHỈ backend — xem khối KEY_PREFIX trong api.js.
      Harness chạy với location.search rỗng nên base() = DEFAULT_BASE. */
-  if (khoa) localStorage.setItem(khoTen(protocol), khoa);
-  store.__ls = localStorage;
+  const sessionStorage = Object.assign({}, localStorage, { _d: {} });
+  if (khoa) sessionStorage.setItem(khoTen(protocol),
+    JSON.stringify({ token: khoa, username: "admin", expires_at: Date.now() / 1000 + 600 }));
+  store.__ss = sessionStorage;
   function Chart() { this.destroy = () => {}; this.update = () => {}; }
   Chart.defaults = { color: "", borderColor: "", font: {}, plugins: { legend: { labels: {} } }, maintainAspectRatio: true };
 
   const window = {
     location: { search, protocol, href: protocol + "//127.0.0.1:8080/" },
-    localStorage, document, Chart,
+    localStorage, sessionStorage, document, Chart,
     addEventListener() {}, removeEventListener() {},
     matchMedia() { return { matches: false, addEventListener() {} }; },
     getComputedStyle() { return {}; }, devicePixelRatio: 1
@@ -176,7 +178,7 @@ test("bốn nhánh nói bốn điều KHÁC nhau", async () => {
    Hai trạng thái này KHÔNG được trộn vào bốn nhánh trên: người mở lần đầu chưa
    làm gì sai, còn khoá sai là một câu chuyện khác hẳn "chưa bật backend". */
 
-test("chưa nhập khoá: hiện ô nhập, và KHÔNG gọi endpoint nào", async () => {
+test("chưa đăng nhập: hiện ô nhập, và KHÔNG gọi endpoint nào", async () => {
   const goi = [];
   const fetchDem = (u) => {
     goi.push(String(u));
@@ -189,7 +191,7 @@ test("chưa nhập khoá: hiện ô nhập, và KHÔNG gọi endpoint nào", asy
     "chưa nhập khoá lần nào thì KHÔNG được tô như khoá sai");
   assert.equal(store["load-note"].hidden, true,
     "dải nạp dữ liệu phải ẩn — ô nhập khoá là thứ duy nhất nói chuyện lúc này");
-  assert.equal(textOf(store["conn-text"]), "Chưa nhập khoá");
+  assert.equal(textOf(store["conn-text"]), "Chưa đăng nhập");
 
   /* Điều quan trọng nhất: KHÔNG một request nào được bắn đi. Cứ gọi rồi ăn 401
      thì mỗi lần mở trang lại thêm một dòng 401 vào log máy chủ, và người dùng
@@ -200,7 +202,7 @@ test("chưa nhập khoá: hiện ô nhập, và KHÔNG gọi endpoint nào", asy
   assert.equal(textOf(store["header-data-date"]), "—");
 });
 
-test("khoá sai: nói RIÊNG là khoá sai, và xoá khoá hỏng đi", async () => {
+test("phiên hỏng (401): nói RIÊNG là hết phiên, và xoá phiên đi", async () => {
   const fetch401 = () => Promise.resolve(
     { ok: false, status: 401, json: () => Promise.resolve({}) });
   const store = await runDashboard("http:", fetch401, "khoa-sai");
@@ -208,14 +210,14 @@ test("khoá sai: nói RIÊNG là khoá sai, và xoá khoá hỏng đi", async ()
   assert.equal(store["key-gate"].hidden, false, "phải hiện lại ô nhập khoá");
   assert.match(store["key-gate"].className, /\bwrong\b/,
     "401 phải tô mức lỗi, khác với lần đầu chưa nhập");
-  assert.equal(textOf(store["conn-text"]), "Khoá không đúng");
-  assert.match(String(store["key-gate-msg"].innerHTML), /401/,
-    "phải nói rõ máy chủ trả 401, không nói chung chung");
+  assert.equal(textOf(store["conn-text"]), "Hết phiên đăng nhập");
+  assert.match(String(store["key-gate-msg"].innerHTML), /hết hạn/,
+    "phải nói rõ là phiên hỏng, không nói chung chung");
 
   /* Khoá hỏng phải bị xoá. Giữ lại thì mỗi lần tải trang là một 401 nữa, và
      người dùng thấy "khoá không đúng" cho thứ họ không vừa nhập. */
-  assert.equal(store.__ls.getItem(khoTen("http:")), null,
-    "khoá sai vẫn còn trong localStorage");
+  assert.equal(store.__ss.getItem(khoTen("http:")), null,
+    "phiên hỏng vẫn còn trong sessionStorage");
 
   assert.equal(textOf(store["status-period"]), "—");
   assert.equal(textOf(store["header-data-date"]), "—");
@@ -238,7 +240,7 @@ test("khoá của backend này KHÔNG gửi sang backend khác", async () => {
     `khoá đã bị gửi sang địa chỉ lạ: ${goi}`);
   assert.equal(store["key-gate"].hidden, false,
     "địa chỉ lạ phải hỏi khoá mới, không dùng lại khoá của máy nhà");
-  assert.equal(store.__ls.getItem(khoTen("http:")), "khoa-cua-may-nha",
+  assert.equal(JSON.parse(store.__ss.getItem(khoTen("http:"))).token, "khoa-cua-may-nha",
     "khoá của máy nhà không được đụng tới");
 });
 

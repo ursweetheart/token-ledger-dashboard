@@ -30,7 +30,8 @@ const apiSrc = fs.readFileSync(path.join(ROOT, "web", "js", "api.js"), "utf8");
 /* Dựng `TokenLedgerAPI` với một `fetch` ghi lại mọi lượt gọi. */
 function makeApi(reply) {
   const calls = [];
-  const store = { "tokenledger.key:": "khoa-gia-cho-phep-kiem" };
+  const store = { "tokenledger.admin:": JSON.stringify(
+    { token: "khoa-gia-cho-phep-kiem", username: "admin", expires_at: Date.now() / 1000 + 600 }) };
   const localStorage = {
     getItem(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
     setItem(k, v) { store[k] = String(v); },
@@ -38,7 +39,7 @@ function makeApi(reply) {
   };
   const window = {
     location: { search: "", protocol: "http:", href: "http://127.0.0.1:8080/" },
-    localStorage,
+    localStorage, sessionStorage: localStorage,
     fetch(url, opts) {
       calls.push({ url, opts: opts || {} });
       return Promise.resolve(reply(url, opts || {}));

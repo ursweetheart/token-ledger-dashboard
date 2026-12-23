@@ -1,5 +1,5 @@
 /* Agent health tab: schedule, run-now with progress, latest results.
-   Admin credential lives only in the password input (memory), never in localStorage. */
+   Both writes use the admin login session. */
 (function (global) {
   "use strict";
   var root = document.getElementById("agent-health-panel");
@@ -46,8 +46,8 @@
     });
   }
   function credential() {
-    var value = form.elements.credential.value.trim();
-    if (!value) message("Hãy nhập khoá quản trị kết nối trước.", true);
+    var session = api.phien(), value = session ? session.token : "";
+    if (!value) message("Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập lại.", true);
     return value;
   }
 

@@ -130,6 +130,11 @@ def attach_estimates(cn, rows, start, end, proposed=None):
     return rows
 
 
+def principal(actor):
+    """Name written to price history: the admin's own name, or the kind of shared key."""
+    return actor.name if actor.kind == 'user' else actor.kind
+
+
 def build_router(caller):
     router = APIRouter(prefix='/api/pricing')
 
@@ -178,7 +183,7 @@ def build_router(caller):
             if not row: raise HTTPException(404,'Unknown catalog key')
             if row[0]['revision']!=revision: raise HTTPException(409,'Price changed; preview again')
             saved=store._rows(cn,"INSERT INTO ref_model_price_version(catalog_key,source,mode,valid_from,valid_to,pricing,status,principal,reason) VALUES (%s,'manual',%s,%s,%s,%s::jsonb,'valid',%s,%s) RETURNING id",
-                                  (catalog_key,mode,start,end,json.dumps(rates),actor.kind,reason))[0]
+                                  (catalog_key,mode,start,end,json.dumps(rates),principal(actor),reason))[0]
             with cn.cursor() as cur:
                 cur.execute('UPDATE ref_model_catalog SET revision=revision+1 WHERE catalog_key=%s',(catalog_key,))
                 cur.execute('UPDATE ref_price_sync_state SET generation=generation+1')
@@ -218,7 +223,7 @@ def build_router(caller):
         if type(hours) is not int or not 1<=hours<=168 or type(enabled) is not bool or type(revision) is not int:
             raise HTTPException(422,'enabled boolean, interval_hours 1..168 and expected_revision required')
         with open_writer() as (cn,_):
-            rows=store._rows(cn,"UPDATE ref_price_sync_state SET enabled=%s,interval_hours=%s,next_due=now()+%s*interval '1 hour',revision=revision+1,principal=%s WHERE revision=%s RETURNING *",(enabled,hours,hours,actor.kind,revision))
+            rows=store._rows(cn,"UPDATE ref_price_sync_state SET enabled=%s,interval_hours=%s,next_due=now()+%s*interval '1 hour',revision=revision+1,principal=%s WHERE revision=%s RETURNING *",(enabled,hours,hours,principal(actor),revision))
             if not rows: raise HTTPException(409,'Schedule changed; reload')
             cn.commit()
             return store._rows(cn,'SELECT * FROM ref_price_sync_state')[0]
@@ -227,7 +232,7 @@ def build_router(caller):
     def enqueue(actor=Depends(writer)):
         with open_writer() as (cn,_):
             with cn.cursor() as cur:
-                cur.execute("UPDATE ref_price_sync_state SET requested=TRUE,next_due=now(),status='queued',revision=revision+1,principal=%s",(actor.kind,))
+                cur.execute("UPDATE ref_price_sync_state SET requested=TRUE,next_due=now(),status='queued',revision=revision+1,principal=%s",(principal(actor),))
             cn.commit()
             return store._rows(cn,'SELECT * FROM ref_price_sync_state')[0]
 

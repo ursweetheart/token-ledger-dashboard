@@ -46,6 +46,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from . import gateway, store
+from .admin_auth import AdminAuth, build_router as build_auth_router
 from .connection_api import router as connection_router
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -211,7 +212,7 @@ class Principal:
     - tức là sửa 8 chỗ thay vì 1.
     """
 
-    kind: str   # 'shared_key' | 'open_mode'  (mai sau: 'user')
+    kind: str   # 'shared_key' | 'open_mode' | 'user' (admin đăng nhập)
     name: str
 
 
@@ -225,9 +226,16 @@ _bearer = HTTPBearer(auto_error=False,
                                  " without the word 'Bearer'.")
 
 
+admin = AdminAuth(os.environ.get('ADMIN_ACCOUNT_FILE') or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.local', 'admin', 'account.json'))
+
+
 def caller(cred: HTTPAuthorizationCredentials | None
               = Depends(_bearer)) -> Principal:
     """Kiểm chứng danh. Đây là hàm DUY NHẤT phải sửa khi lên JWT."""
+    username = admin.user(cred.credentials) if cred else None
+    if username:
+        return Principal(kind="user", name=username)
     if DASHBOARD_OPEN:
         return Principal(kind="open_mode", name="unchecked")
     if cred is None or not cred.credentials:
@@ -257,7 +265,8 @@ app = FastAPI(
 
 from .pricing import build_router
 app.include_router(build_router(caller))
-app.include_router(connection_router(_read_env))
+app.include_router(connection_router(_read_env, lambda token: admin.user(token)))
+app.include_router(build_auth_router(admin))
 
 # Dashboard mở bằng file:// (origin 'null') hoặc từ một cổng khác.
 #

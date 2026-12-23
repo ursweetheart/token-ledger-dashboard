@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements.txt pytest httpx
-      - run: python -m pytest tests/connection_config_cases.py tests/connection_auth_cases.py tests/connection_rollout_cases.py -q
+      - run: python -m pytest tests/connection_config_cases.py tests/connection_auth_cases.py tests/connection_rollout_cases.py tests/admin_login_cases.py -q
 
   # ---------------------------------------------------------------------------
   # Canh cấu hình. Nhóm rẻ nhất, và là nhóm bắt đúng lỗi đã thật sự xảy ra:
@@ -231,7 +231,7 @@ jobs:
       # Moc do 20/09/2026 (lan 2): 96 -> 98, khoa lai hanh vi ba nut cua tab
       # Setting sau khi bo phuong an mot nut doi nghia theo trang thai.
       # The branch adds three agent-scope checks on top of main's 98.
-      EXPECTED_JS: "117"
+      EXPECTED_JS: "121"
     steps:
       - uses: actions/checkout@v4
 
