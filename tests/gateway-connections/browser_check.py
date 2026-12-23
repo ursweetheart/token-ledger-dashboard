@@ -11,7 +11,8 @@ def main():
         installed = Path.home()/'AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe'
         browser = runtime.chromium.launch(headless=True,executable_path=str(installed) if installed.exists() else None)
         context = browser.new_context(viewport={'width':1360,'height':1000})
-        context.add_init_script("localStorage.setItem('tokenledger.key:http://127.0.0.1:8000','reader-test');")
+        context.add_init_script("sessionStorage.setItem('tokenledger.admin:http://127.0.0.1:8000',"
+            "JSON.stringify({token:'browser-admin-only',username:'admin',expires_at:Date.now()/1000+3600}));")
         page = context.new_page()
         profile = None
         captured = []
@@ -71,8 +72,6 @@ def main():
         page.goto(ROOT.joinpath('web/index.html').as_uri()+'?api=http://127.0.0.1:8000&tab=connections')
         page.get_by_role('button',name='🔗 Kết nối agent',exact=True).click()
         panel=page.locator('#gateway-connections')
-        panel.locator('#connection-login input').fill('browser-admin-only')
-        panel.locator('#connection-login input').press('Enter')
         page.locator('#connection-workspace').wait_for(state='visible')
         form=page.locator('#connection-form')
         assert not form.evaluate('(form) => form.checkValidity()')
@@ -156,8 +155,8 @@ def main():
         accept.click()
         page.get_by_text('Đã chấp nhận baseline.',exact=False).wait_for()  # vi-ok: UI text the check matches
         assert accept.is_disabled()
-        # 4.9: the three credential fields ask the browser not to fill saved passwords.
-        for selector in ('#connection-login [name=credential]','#connection-provider-key','#connection-test [name=virtual_key]'):
+        # 4.9: the two credential fields ask the browser not to fill saved passwords.
+        for selector in ('#connection-provider-key','#connection-test [name=virtual_key]'):
             assert page.locator(selector).get_attribute('autocomplete')=='new-password', selector
         panel.get_by_role('button',name='Sinh Virtual key',exact=True).click()
         page.locator('#connection-key-once').wait_for(state='visible')
@@ -191,12 +190,11 @@ def main():
         page.evaluate("history.replaceState({},'', '?api=http://127.0.0.1:8001&tab=connections')")
         before=len(captured)
         panel.get_by_role('button',name='Tải lại',exact=True).click()
-        page.get_by_text('Hãy nhập khoá quản trị cho địa chỉ backend này.',exact=True).wait_for()
+        page.get_by_text('Hãy tải lại trang và đăng nhập admin cho địa chỉ backend này.',exact=True).wait_for()
         assert len(captured)==before and page.locator('#connection-workspace').is_hidden()
         # Reopen for screenshot at normal origin, no credential shown.
         page.evaluate("history.replaceState({},'', '?api=http://127.0.0.1:8000&tab=connections')")
-        panel.locator('#connection-login input').fill('browser-admin-only')
-        panel.get_by_role('button',name='Mở quản trị',exact=True).click()
+        page.reload()
         page.locator('#connection-workspace').wait_for(state='visible')
         page.locator('#connection-select').select_option('browser-agent')
         page.screenshot(path=str(ROOT/'.worktrees/gateway-connections-ui.png'),full_page=True)

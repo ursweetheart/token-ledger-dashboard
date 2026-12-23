@@ -4973,7 +4973,7 @@ function init(){
      "không có gì xảy ra", số cũ ở lại và trông y hệt số mới. Đã đo: ba thẻ to
      nhất (request / token / tiền) trùng nhau giữa hai trạng thái, nên mắt không
      bắt được. Giờ chỉ vẽ khung, và renderAll() chỉ chạy khi đã có dữ liệu thật. */
-  wireKeyGate();
+  wireAdminLogin();
   renderShell();
   loadFromBackend();
 }
@@ -5011,48 +5011,33 @@ function renderShell(){
 
 /* Nạp hỏng. Bốn lý do, bốn câu trả lời khác nhau — trước đây cả bốn đều thành
    `null` nên trông y hệt nhau. MỌI nhánh đều KHÔNG hiện con số nào. */
-/* ─── Ô nhập khoá ─────────────────────────────────────────────────────────
-   HAI trạng thái, KHÔNG dùng chung lời:
-
-       chưa nhập khoá bao giờ   -> "dashboard cần một khoá"      (mức warn)
-       máy chủ trả 401          -> "khoá không đúng, nhập lại"   (mức error)
-
-   Gộp hai câu này lại là nói sai chuyện đang xảy ra với người mở lần đầu: họ
-   chưa làm gì sai cả. Và nó cũng khác hẳn "chưa bật backend" - ba tình huống,
-   ba hành động: nhập khoá / nhập lại khoá / chạy uvicorn.
-
-   Khoá sai thì XOÁ khỏi localStorage luôn. Giữ lại thì mỗi lần tải trang là
-   một dòng 401 nữa trong log máy chủ, và người dùng thấy "khoá không đúng"
-   cho một khoá họ không hề vừa nhập. */
-function showKeyGate(sai){
+/* ─── Màn hình đăng nhập ───────────────────────────────────────────────────
+   HAI trạng thái, KHÔNG dùng chung lời: chưa đăng nhập bao giờ, và phiên đã hỏng
+   (hết 8 giờ, đổi mật khẩu, API khởi động lại). Cả hai khác "chưa bật backend". */
+function showKeyGate(hetPhien){
   var box=document.getElementById("key-gate"),
       msg=document.getElementById("key-gate-msg"),
-      inp=document.getElementById("key-input"),
-      btn=document.getElementById("key-submit");
-  if(!box || !msg || !inp || !btn){
+      form=document.getElementById("admin-login");
+  if(!box || !msg || !form){
     /* Thiếu markup thì phải nói ra, không im lặng bỏ qua - im lặng ở đây nghĩa
        là dashboard trắng trơn mà không có chữ nào giải thích. */
-    loadNote("error","⛔","<b>Thiếu ô nhập khoá trong <code>index.html</code>.</b> "
-           + "Dashboard cần <code>#key-gate</code>, <code>#key-input</code>, "
-           + "<code>#key-submit</code>.");
+    loadNote("error","⛔","<b>Thiếu màn hình đăng nhập trong <code>index.html</code>.</b> "
+           + "Dashboard cần <code>#key-gate</code> và <code>#admin-login</code>.");
     return;
   }
-  box.className = "key-gate" + (sai ? " wrong" : "");
+  box.className = "key-gate" + (hetPhien ? " wrong" : "");
   box.hidden = false;
   /* Ẩn hẳn phần còn lại của trang, không chỉ phủ lên trên. Xem ghi chú CSS
      `body.locked` trong index.html. */
   document.body.classList.add("locked");
-  msg.innerHTML = sai
-    ? "<b>Khoá không đúng.</b> Máy chủ trả <b>HTTP 401</b>. "
-      + "Khoá có thể đã bị đổi — hỏi lại người dựng dashboard rồi nhập lại."
-    : "<b>Dashboard cần một khoá để đọc dữ liệu.</b> "
-      + "Backend không trả số nào khi chưa có khoá — đây là chủ ý, không phải lỗi.";
+  msg.innerHTML = hetPhien
+    ? "<b>Phiên đăng nhập đã hết hạn.</b> Đăng nhập lại để tiếp tục."
+    : "<b>Đăng nhập để xem và quản trị dashboard.</b>";
   hideLoadNote();
-  setConnIndicator("error", sai ? "Khoá không đúng" : "Chưa nhập khoá");
+  setConnIndicator("error", hetPhien ? "Hết phiên đăng nhập" : "Chưa đăng nhập");
   var p=document.getElementById("status-period"); if(p) p.textContent = "—";
   var h=document.getElementById("header-data-date"); if(h) h.textContent = "—";
-  inp.value = (window.TokenLedgerAPI && window.TokenLedgerAPI.base().indexOf("55440") !== -1) ? "pricing-test-only" : "";
-  try{ inp.focus(); }catch(e){}
+  try{ form.elements.username.focus(); }catch(e){}
 }
 
 function hideKeyGate(){
@@ -5061,28 +5046,36 @@ function hideKeyGate(){
   document.body.classList.remove("locked");
 }
 
-/* Gắn sự kiện ĐÚNG MỘT LẦN. Markup nằm tĩnh trong index.html chứ không bơm
-   bằng innerHTML, nên không phải gắn lại sau mỗi lần vẽ - và không có nút nào
-   bị nhân đôi handler. */
-function wireKeyGate(){
-  var inp=document.getElementById("key-input"),
-      btn=document.getElementById("key-submit");
-  if(!inp || !btn) return;
-  function gui(){
-    var v=(inp.value||"").trim();
-    if(!v){ try{ inp.focus(); }catch(e){} return; }
-    if(!window.TokenLedgerAPI || !window.TokenLedgerAPI.datKhoa(v)){
-      var m=document.getElementById("key-gate-msg");
-      if(m) m.innerHTML = "<b>Trình duyệt không cho lưu khoá.</b> "
-        + "Cửa sổ ẩn danh hoặc thiết lập chặn lưu trữ. Mở bằng cửa sổ thường.";
-      return;
-    }
-    hideKeyGate();
-    renderShell();
-    loadFromBackend();
-  }
-  btn.addEventListener("click", gui);
-  inp.addEventListener("keydown", function(e){ if(e.key==="Enter") gui(); });
+/* Đăng nhập / đăng xuất admin. Xong thì TẢI LẠI TRANG: tab Kết nối agent và Sức khỏe
+   agent tự đọc phiên lúc nạp, nên không phải báo riêng cho từng tab. */
+function wireAdminLogin(){
+  var api=window.TokenLedgerAPI,
+      form=document.getElementById("admin-login"),
+      out=document.getElementById("admin-login-msg"),
+      toggle=document.getElementById("admin-session");
+  if(!api || !form || !out || !toggle) return;
+  var phien=api.phien();
+  toggle.hidden = !phien;
+  if(phien) toggle.textContent = "Đăng xuất (" + phien.username + ")";
+  toggle.addEventListener("click", function(){
+    api.dangXuat().then(function(){ location.reload(); });
+  });
+  form.addEventListener("submit", function(e){
+    e.preventDefault();
+    var button=form.querySelector("button[type=submit]");
+    button.disabled = true;
+    out.textContent = "Đang đăng nhập…";
+    api.dangNhap(form.elements.username.value, form.elements.password.value).then(function(r){
+      form.elements.password.value = "";
+      if(r.ok){ location.reload(); return; }
+      button.disabled = false;
+      out.textContent = r.status===401 ? "Sai tên đăng nhập hoặc mật khẩu."
+        : r.status===429 ? "Sai quá 5 lần. Đăng nhập bị khoá, thử lại sau tối đa 15 phút."
+        : r.status===503 ? "Chưa tạo tài khoản admin. Chạy set-admin-password.ps1 trên máy chủ."
+        : "Không đăng nhập được: " + r.message;
+      form.elements.password.focus();
+    });
+  });
 }
 
 function renderError(err){
@@ -5095,7 +5088,7 @@ function renderError(err){
       showKeyGate(false);
       return;
     case "unauthorized":
-      if(window.TokenLedgerAPI) window.TokenLedgerAPI.datKhoa("");
+      if(window.TokenLedgerAPI) window.TokenLedgerAPI.xoaPhien();
       showKeyGate(true);
       return;
   }

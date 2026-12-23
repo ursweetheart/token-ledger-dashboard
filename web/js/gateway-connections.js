@@ -1,4 +1,4 @@
-/* Admin credential stays in memory and is bound to a confirmed backend origin. */
+/* Uses the admin login session, bound to the backend origin it was opened for. */
 (function (global) {
   'use strict';
   function base() {
@@ -73,7 +73,7 @@
   async function request(path, body) {
     var origin = new URL(base()).origin;
     if (!credential || origin !== credentialOrigin) {
-      logout(); throw new Error('Hãy nhập khoá quản trị cho địa chỉ backend này.');
+      logout(); throw new Error('Hãy tải lại trang và đăng nhập admin cho địa chỉ backend này.');
     }
     var response = await global.fetch(base() + '/api/gateway-connections' + path, {
       method: body === undefined ? 'GET' : 'POST', redirect: 'error',
@@ -83,6 +83,7 @@
     var result = await response.json();
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) logout();
+      if (response.status === 401) throw new Error('Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập lại.');
       throw new Error(typeof result.detail === 'string' ? result.detail : 'Thông tin không hợp lệ.');
     }
     return result;
@@ -211,14 +212,16 @@
       poll = global.setTimeout(function () { monitor(id).catch(function (e) { message(e.message, true); }); }, 2000);
     } else { message('Trạng thái: ' + operation.status); await reload(); }
   }
-  bind('login', 'submit', async function () {
-    logout(); credential = el('login').elements.credential.value;
-    el('login').elements.credential.value = ''; credentialOrigin = new URL(base()).origin;
+  async function open(value) {
+    logout(); credential = value; credentialOrigin = new URL(base()).origin;
     await reload(); el('workspace').hidden = false; message('Đã mở quản trị: ' + credentialOrigin);
     await loadCatalog();
-  });
+  }
+  var session = global.TokenLedgerAPI && global.TokenLedgerAPI.phien && global.TokenLedgerAPI.phien();
+  if (session) {
+    open(session.token).catch(function (error) { message(error.message, true); });
+  }
   el('provider').addEventListener('change', renderModels);
-  bind('logout', 'click', async function () { logout(); message('Đã đóng quản trị.'); });
   bind('reload', 'click', reload);
   bind('select', 'change', async function () { clearTimeout(poll); fill(el('select').value ? await request('/' + encodeURIComponent(el('select').value)) : null); });
   // The provider filter and the new-key box sit inside the form but are not part of the draft.

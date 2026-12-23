@@ -15,7 +15,8 @@ from .connection_store import ConnectionStore
 RUN_AT = re.compile(r'([01]\d|2[0-3]):[0-5]\d')
 
 
-def router(settings):
+def router(settings, session_user=None):
+    """`session_user(token)` returns the admin username of a live login session, or None."""
     enabled = settings('CONNECTIONS_ENABLED') == '1'
     admin = settings('CONNECTION_ADMIN_KEY')
     worker_url = settings('CONNECTION_WORKER_URL')
@@ -36,6 +37,9 @@ def router(settings):
             raise HTTPException(401, 'Administration credential required')
         if not enabled:
             raise HTTPException(503, 'Connection administration is disabled')
+        actor = session_user(cred.credentials) if session_user else None
+        if actor:
+            return actor
         if cred.scheme.lower() != 'bearer' or not secrets.compare_digest(cred.credentials.encode(), admin.encode()):
             # Existing dashboard credential grants no connection authority.
             dashboard = settings('DASHBOARD_KEY')

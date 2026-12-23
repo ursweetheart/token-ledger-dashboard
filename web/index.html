@@ -124,7 +124,11 @@
   .quota-msg{ font-size:11.5px; display:block; margin-top:3px; }
   .quota-msg.bad{ color:#fca5a5; }
   .quota-msg.good{ color:#86efac; }
-  .key-gate-row{ display:flex; gap:8px; flex-wrap:wrap; }
+  .key-gate-form{ display:flex; flex-direction:column; gap:8px; }
+  .key-gate .key-gate-form input{ flex:none; }
+  #admin-login-msg{ color:#fca5a5; font-size:12.5px; }
+  #admin-session[hidden]{ display:none; }
+  #admin-session{ margin-left:auto; white-space:nowrap; }
   .key-gate input{
     flex:1 1 260px; min-width:0;
     background:rgba(15,23,42,.75); border:1px solid rgba(148,163,184,.35);
@@ -138,7 +142,6 @@
     border-radius:6px; cursor:pointer;
   }
   .key-gate button:hover{ background:rgba(56,189,248,.26); }
-  .key-gate-hint{ font-size:11.5px; color:#94a3b8; }
   .key-gate code{
     font-family:'JetBrains Mono',monospace; font-size:11px;
     background:rgba(15,23,42,.6); padding:1px 5px; border-radius:4px;
@@ -398,6 +401,7 @@
   <div>
     <h1>Dashboard theo dõi &amp; quản trị AI Agent · Token Ledger <span class="header-datanote">(Dữ liệu tính đến ngày <b id="header-data-date">—</b>)</span></h1>
   </div>
+  <button type="button" class="btn btn-secondary" id="admin-session" hidden>Đăng xuất</button>
 </div>
 
 <!-- ═══════════════ TRẠNG THÁI NẠP DỮ LIỆU ═══════════════
@@ -412,27 +416,20 @@
   <span id="load-note-text"></span>
 </div>
 
-<!-- ═══════════════ KHOÁ ĐỌC API ═══════════════
-     Backend từ chối mọi endpoint không mang `Authorization: Bearer <khoá>`.
-     Khối này hiện khi CHƯA có khoá, hoặc khi máy chủ trả 401.
-
-     Ô nhập là type="password" nên khoá không nằm phơi trên màn hình lúc trình
-     chiếu hay chụp ảnh. autocomplete="off" để trình duyệt không gợi ý lại
-     khoá của một dashboard khác trên cùng máy.
-
-     KHOÁ KHÔNG ĐI QUA URL - app.js gửi nó trong header. Xem js/api.js. -->
+<!-- ═══════════════ ĐĂNG NHẬP ADMIN ═══════════════
+     Backend từ chối mọi endpoint không mang phiên hợp lệ. Khối này hiện khi chưa
+     đăng nhập, hoặc khi máy chủ trả 401. Phiên đi trong header, KHÔNG đi qua URL. -->
 <div class="key-gate" id="key-gate" hidden>
   <div class="key-gate-lock" aria-hidden="true">🔒</div>
   <div id="key-gate-msg"></div>
-  <div class="key-gate-row">
-    <input id="key-input" type="password" autocomplete="off" spellcheck="false"
-           placeholder="Dán khoá đọc API vào đây">
-    <button id="key-submit" type="button">Mở dashboard</button>
-  </div>
-  <div class="key-gate-hint">
-    Khoá do người dựng dashboard cấp — chính là <code>DASHBOARD_KEY</code> đặt cho
-    backend. Trình duyệt này nhớ khoá cho lần sau; khoá không được gửi qua URL.
-  </div>
+  <form id="admin-login" class="key-gate-form">
+    <input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"
+           placeholder="Tên đăng nhập" aria-label="Tên đăng nhập" required>
+    <input name="password" type="password" autocomplete="current-password"
+           placeholder="Mật khẩu" aria-label="Mật khẩu" required>
+    <button type="submit">Đăng nhập admin</button>
+    <div id="admin-login-msg" role="status" aria-live="polite"></div>
+  </form>
 </div>
 
 <!-- ═══════════════ NGUỒN DỮ LIỆU ═══════════════ -->
@@ -1365,11 +1362,6 @@
   <section id="gateway-connections" class="section connections-panel" aria-label="Kết nối agent">
     <h2 class="section-title">Kết nối agent với Gateway</h2>
     <p>Cấu hình, áp dụng và kiểm tra kết nối. Ngân sách tính riêng cho từng Virtual Key.</p>
-    <form id="connection-login" class="connection-login">
-      <label>Khoá quản trị kết nối <input class="text-input" name="credential" type="password" autocomplete="new-password" required></label>
-      <button class="btn btn-primary" type="submit">Mở quản trị</button>
-      <button class="btn btn-secondary" type="button" id="connection-logout">Đóng quản trị</button>
-    </form>
     <p id="connection-message" role="status" aria-live="polite"></p>
     <div id="connection-workspace" hidden>
       <div class="connection-toolbar"><label>Hồ sơ <select class="filter-select" id="connection-select"><option value="">Agent mới</option></select></label>
@@ -1499,10 +1491,9 @@
     <section class="connection-card" aria-labelledby="agent-health-card-run">
       <header class="connection-card-head">
         <h3 id="agent-health-card-run">Lịch và chạy tay</h3>
-        <p>Đổi giờ và chạy ngay cần khoá quản trị kết nối. Khoá dashboard chỉ xem được kết quả.</p>
+        <p>Đổi giờ chạy hằng ngày, hoặc chạy kiểm tra ngay.</p>
       </header>
       <form id="agent-health-admin" class="connection-actions">
-        <label>Khoá quản trị kết nối <input class="text-input" name="credential" type="password" autocomplete="new-password"></label>
         <label class="agent-health-time">Giờ chạy (giờ VN) <input class="text-input" name="run_at" type="time" step="60" required></label>
         <button class="btn btn-secondary" type="submit" id="agent-health-apply">Apply</button>
         <button class="btn btn-primary" type="button" id="agent-health-run">▶ Chạy ngay</button>

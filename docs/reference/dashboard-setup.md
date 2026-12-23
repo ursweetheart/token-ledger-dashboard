@@ -51,13 +51,19 @@ Git Bash gọi cùng script Python trên Windows, không biến Windows thành L
 
 ## Sử dụng
 
-Mở http://127.0.0.1:8080 → tab Kết nối agent. Copy `.local/connections/admin-key.txt` vào Khoá quản trị kết nối, bấm Mở quản trị. Đây không phải Virtual Key của ứng dụng agent. Key xem dashboard là `DASHBOARD_KEY` trong `.env`. Tab Setting dùng để xem và nạp hạn mức cho key **không** do tab Kết nối agent cấp. Key tên `connection-…` vẫn hiện ở tab Setting để xem, nhưng chỉ sửa hạn mức (kể cả chặn khẩn cấp) được ở tab Kết nối agent, xem [quản trị kết nối](gateway-connection-management.md).
+Mở http://127.0.0.1:8080 → đăng nhập bằng tài khoản admin (xem bên dưới) → tab Kết nối agent. Tab Setting dùng để xem và nạp hạn mức cho key **không** do tab Kết nối agent cấp. Key tên `connection-…` vẫn hiện ở tab Setting để xem, nhưng chỉ sửa hạn mức (kể cả chặn khẩn cấp) được ở tab Kết nối agent, xem [quản trị kết nối](gateway-connection-management.md).
 
 Agent mới → lưu provider key để lấy tham chiếu → chọn provider, model (`provider/tên` hoặc `provider/*`) và ngân sách → Lưu thành bản nháp & Review (tự lưu bản nháp nếu form có sửa, rồi hiện tóm tắt thay đổi so với bản đang chạy) → Áp dụng → Sinh Virtual key. Gợi ý model lấy từ danh mục của Gateway đang chạy; key cấp ra gọi được mọi model và chạm cả tuyến không tag, xem [quản trị kết nối](gateway-connection-management.md). Copy Virtual Key ngay; dùng Hướng dẫn host/Docker để cấu hình ứng dụng. Request thử có thể phát sinh phí provider. Agent legacy không tự chuyển ownership cho UI; xem [quản trị kết nối](gateway-connection-management.md).
 
 Áp dụng qua UI tự ghi route/key reference và triển khai cấu hình trên cả hai instance Gateway, đồng thời đăng ký agent vào ledger. Với agent mới do UI quản lý, không cần sửa `config.gateway.yaml` hoặc `gateway-agents.yaml` bằng tay. Bạn vẫn phải cấp provider key thật và cấu hình ứng dụng agent cùng đường mạng tới Gateway. Hướng dẫn endpoint luôn có đúng một `/v1`, kể cả cấu hình worker đã chứa `/v1`.
 
 Đổi `DASHBOARD_KEY` hoặc `CONNECTION_ADMIN_KEY` không làm Gateway drift; vẫn cần recreate API để nạp key mới. Các thay đổi khác như provider key, master key, route, Compose và registry vẫn phải được kiểm tra/reconcile. Installation dùng baseline cũ trước khi nâng thuật toán fingerprint cần review rồi chấp nhận baseline một lần qua So sánh với bản trước đó → Chấp nhận baseline đã xem; không bootstrap lại để xóa ownership.
+
+### Đăng nhập admin
+
+Tạo tài khoản hoặc đổi mật khẩu bằng `set-admin-password.ps1` ở thư mục gốc (container `token-ledger-api` phải đang chạy). Đăng nhập một lần dùng được mọi tab, phiên 8 giờ, sai 5 lần thì khoá 15 phút. Đổi mật khẩu có hiệu lực ngay và huỷ phiên cũ; quên mật khẩu thì chạy lại lệnh. Xoá `.local/admin/account.json` là không ai vào được dashboard.
+
+Trình duyệt không còn ô nhập khoá. `DASHBOARD_KEY` và `CONNECTION_ADMIN_KEY` vẫn bắt buộc trong `.env`: script và phép kiểm khởi động gọi API bằng hai khoá này.
 
 ## Linux và triển khai server
 
