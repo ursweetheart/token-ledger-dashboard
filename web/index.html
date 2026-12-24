@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Agent Analytics — Token Ledger</title>
+<title>AI portal</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
 <!-- Tái dùng 100% design system production của công ty -->
 <link rel="stylesheet" href="css/dashboard.css">
 <!-- Engine biểu đồ thật, kế thừa từ token-dashboard -->
@@ -128,7 +129,7 @@
   .key-gate .key-gate-form input{ flex:none; }
   #admin-login-msg{ color:#fca5a5; font-size:12.5px; }
   #admin-session[hidden]{ display:none; }
-  #admin-session{ margin-left:auto; white-space:nowrap; }
+  #admin-session{ white-space:nowrap; }
   .key-gate input{
     flex:1 1 260px; min-width:0;
     background:rgba(15,23,42,.75); border:1px solid rgba(148,163,184,.35);
@@ -398,11 +399,13 @@
 <!-- ═══════════════ HEADER ═══════════════ -->
 <div class="header" data-od-id="app-header">
   <div class="header-brand">
-    <img src="assets/rang-dong-logo.png" alt="Rạng Đông">
+    <img src="assets/ai-portal-logo.webp" width="220" height="240" alt="">
   </div>
   <div>
-    <h1>Dashboard theo dõi &amp; quản trị AI Agent · Token Ledger <span class="header-datanote">(Dữ liệu tính đến ngày <b id="header-data-date">—</b>)</span></h1>
+    <h1>AI portal</h1>
+    <p>Theo dõi &amp; quản trị AI Agent</p>
   </div>
+  <div class="header-datanote">Dữ liệu tính đến ngày <b id="header-data-date">—</b></div>
   <button type="button" class="btn btn-secondary" id="admin-session" hidden>Đăng xuất</button>
 </div>
 

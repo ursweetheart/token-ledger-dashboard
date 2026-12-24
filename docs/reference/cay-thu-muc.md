@@ -26,7 +26,7 @@ token-ledger-dashboard/
 │   ├── js/       app.js · api.js          KHÔNG chứa dữ liệu số liệu
 │   ├── css/      dashboard.css
 │   ├── vendor/   chart.umd.min.js        ← mã đi mượn, tách khỏi mã tự viết
-│   └── assets/   rang-dong-logo.png
+│   └── assets/   ai-portal-logo.webp, favicon.png, rang-dong-logo.png
 │
 ├── backend/                ③ API chỉ-đọc (FastAPI) — 8 endpoint
 │   main.py · store.py (mọi câu SQL) · check_api.py
