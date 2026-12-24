@@ -3,8 +3,9 @@
   "use strict";
   var generation = 0, lastScope = "", page = 0, range, agent;
   var size = 50;
-  function cell(row, text) {
+  function cell(row, text, number) {
     var td = document.createElement("td");
+    if (number) td.className = "num";
     td.textContent = text == null ? "—" : String(text);
     row.appendChild(td);
   }
@@ -37,8 +38,8 @@
       cell(tr, item.external_user_id || "Chưa quy được");
       cell(tr, item.kind === "gateway_observed" ? "Định danh quan sát" :
         item.kind === "service_account" ? "Tài khoản dịch vụ" : "Tài khoản chung");
-      cell(tr, Number(item.calls).toLocaleString("vi-VN"));
-      cell(tr, Number(item.total_tokens).toLocaleString("vi-VN"));
+      cell(tr, Number(item.calls).toLocaleString("vi-VN"), true);
+      cell(tr, Number(item.total_tokens).toLocaleString("vi-VN"), true);
       body.appendChild(tr);
     });
     var note = data.agents.some(function (a) { return a.user_mode === "multiple"; }) ?

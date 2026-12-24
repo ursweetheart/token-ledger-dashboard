@@ -137,20 +137,24 @@ def main() -> None:
             f"  unknown field count: {dict(unknown_format)}\n"
             f"  model not yet known: {dict(missing_model)}")
 
-    cur.execute("DELETE FROM fact_call")
+    # Chi xoa va dem phan cua Ralli. fact_call con chua nguon 'gateway' (do
+    # load_gateway.py nap); DELETE khong loc truoc day xoa sach ca phan do, va chay
+    # le file nay se lam mat so Gateway cho toi khi nap lai toan bo so LiteLLM.
+    own = f"source = 'app' AND agent_id = {RALLI}"
+    cur.execute(f"DELETE FROM fact_call WHERE {own}")
     cur.executemany(
         f"INSERT INTO fact_call (call_id, agent_id, ts_raw, tz_confirmed,"
         f" ts_local, user_id, account_id, unit_id, model_id, function_code, prompt_tokens,"
         f" completion_tokens, total_tokens, cached_tokens, record_format)"
         f" VALUES ({','.join([dc] * 15)})", records)
 
-    n, tok = connect.query_one(cn, "SELECT COUNT(*), SUM(total_tokens) FROM fact_call")
+    n, tok = connect.query_one(cn, f"SELECT COUNT(*), SUM(total_tokens) FROM fact_call WHERE {own}")
     missing_cached = connect.query_one(
-        cn, "SELECT COUNT(*) FROM fact_call WHERE cached_tokens IS NULL")[0]
-    by_format = dict(connect.query(cn, "SELECT record_format, COUNT(*) FROM fact_call"
-                                    " GROUP BY 1 ORDER BY 1"))
+        cn, f"SELECT COUNT(*) FROM fact_call WHERE {own} AND cached_tokens IS NULL")[0]
+    by_format = dict(connect.query(cn, f"SELECT record_format, COUNT(*) FROM fact_call"
+                                    f" WHERE {own} GROUP BY 1 ORDER BY 1"))
     unattributed_calls = connect.query_one(
-        cn, f"SELECT COUNT(*) FROM fact_call WHERE unit_id = {dc}",
+        cn, f"SELECT COUNT(*) FROM fact_call WHERE {own} AND unit_id = {dc}",
         (unattributed_unit,))[0]
 
     log.info("  %d rows | %s tokens | record format %s", n, f"{tok:,}", by_format)

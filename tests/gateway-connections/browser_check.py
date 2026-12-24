@@ -11,8 +11,10 @@ def main():
         installed = Path.home()/'AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe'
         browser = runtime.chromium.launch(headless=True,executable_path=str(installed) if installed.exists() else None)
         context = browser.new_context(viewport={'width':1360,'height':1000})
-        context.add_init_script("localStorage.setItem('tokenledger.key:http://127.0.0.1:8000','reader-test');")
+        context.add_init_script("sessionStorage.setItem('tokenledger.admin:http://127.0.0.1:8000',"
+            "JSON.stringify({token:'browser-admin-only',username:'admin',expires_at:Date.now()/1000+3600}));")
         page = context.new_page()
+        page.on('dialog',lambda dialog: dialog.accept())  # revoking asks first
         profile = None
         captured = []
         fail_save = False  # case 4.5: the next save is rejected
@@ -69,10 +71,8 @@ def main():
             route.fulfill(json={'rows':[]})
         page.route('**/api/**',respond)
         page.goto(ROOT.joinpath('web/index.html').as_uri()+'?api=http://127.0.0.1:8000&tab=connections')
-        page.get_by_role('button',name='🔗 Kết nối agent',exact=True).click()
+        page.get_by_role('button',name='Kết nối agent',exact=True).click()
         panel=page.locator('#gateway-connections')
-        panel.locator('#connection-login input').fill('browser-admin-only')
-        panel.locator('#connection-login input').press('Enter')
         page.locator('#connection-workspace').wait_for(state='visible')
         form=page.locator('#connection-form')
         assert not form.evaluate('(form) => form.checkValidity()')
@@ -96,7 +96,7 @@ def main():
         previews=lambda: [c['payload'] for c in captured if c['url'].endswith('/preview')]
         summary=page.locator('#connection-preview-summary')
         apply_button=panel.locator('#connection-apply')
-        preview_button=panel.get_by_role('button',name='4. Lưu thành bản nháp & Review',exact=True)  # vi-ok: UI text the check matches
+        preview_button=panel.get_by_role('button',name='4. Lưu thành bản nháp & xem lại',exact=True)  # vi-ok: UI text the check matches
         def preview_now(expect_text):
             before=len(previews())
             preview_button.click()
@@ -134,7 +134,7 @@ def main():
         assert not apply_button.is_disabled()
         form.locator('#connection-provider-key').fill('provider-secret-fixture')
         panel.get_by_role('button',name='Lưu key và lấy tham chiếu',exact=True).click()  # vi-ok: UI text the check matches
-        page.get_by_text('bấm "4. Lưu thành bản nháp & Review" để lưu và xem trước',exact=False).wait_for()  # vi-ok: UI text the check matches
+        page.get_by_text('bấm "4. Lưu thành bản nháp & xem lại" để lưu và xem trước',exact=False).wait_for()  # vi-ok: UI text the check matches
         assert apply_button.is_disabled()
         preview_now('Tham chiếu khoá: KEY_MANAGED_TEST → KEY_MANAGED_ROTATED')  # vi-ok: UI text the check matches
         assert saves()==4 and profile['draft']['secret_ref']=='KEY_MANAGED_ROTATED'
@@ -154,10 +154,10 @@ def main():
         panel.get_by_role('button',name='So sánh với bản trước đó',exact=True).click()  # vi-ok: UI text the check matches
         page.wait_for_function("!document.querySelector('#connection-accept-drift').disabled")
         accept.click()
-        page.get_by_text('Đã chấp nhận baseline.',exact=False).wait_for()  # vi-ok: UI text the check matches
+        page.get_by_text('Đã chấp nhận bản đã xem.',exact=False).wait_for()  # vi-ok: UI text the check matches
         assert accept.is_disabled()
-        # 4.9: the three credential fields ask the browser not to fill saved passwords.
-        for selector in ('#connection-login [name=credential]','#connection-provider-key','#connection-test [name=virtual_key]'):
+        # 4.9: the two credential fields ask the browser not to fill saved passwords.
+        for selector in ('#connection-provider-key','#connection-test [name=virtual_key]'):
             assert page.locator(selector).get_attribute('autocomplete')=='new-password', selector
         panel.get_by_role('button',name='Sinh Virtual key',exact=True).click()
         page.locator('#connection-key-once').wait_for(state='visible')
@@ -173,7 +173,7 @@ def main():
         page.locator('#connection-key-once').wait_for(state='visible')
         panel.get_by_role('button',name='Đã lưu key',exact=True).click()  # vi-ok: UI text the check matches
         panel.get_by_role('button',name='Thu hồi tất cả key đã quản lý',exact=True).click()
-        page.get_by_text('Đã thu hồi key managed; giữ lịch sử. Key ngoài quản lý cần kiểm riêng.',exact=True).wait_for()
+        page.get_by_text('Đã thu hồi các key; giữ lịch sử. Key ngoài quản lý cần kiểm riêng.',exact=True).wait_for()
         test=panel.locator('#connection-test'); test.locator('[name=virtual_key]').fill('sk-transient-test-key')
         test.locator('[name=test_model]').fill('gemini/test')
         test.locator('[name=accept_cost]').check(); test.get_by_role('button',name='Kiểm tra Gateway',exact=True).click()
@@ -191,12 +191,11 @@ def main():
         page.evaluate("history.replaceState({},'', '?api=http://127.0.0.1:8001&tab=connections')")
         before=len(captured)
         panel.get_by_role('button',name='Tải lại',exact=True).click()
-        page.get_by_text('Hãy nhập khoá quản trị cho địa chỉ backend này.',exact=True).wait_for()
+        page.get_by_text('Hãy tải lại trang và đăng nhập admin cho địa chỉ backend này.',exact=True).wait_for()
         assert len(captured)==before and page.locator('#connection-workspace').is_hidden()
         # Reopen for screenshot at normal origin, no credential shown.
         page.evaluate("history.replaceState({},'', '?api=http://127.0.0.1:8000&tab=connections')")
-        panel.locator('#connection-login input').fill('browser-admin-only')
-        panel.get_by_role('button',name='Mở quản trị',exact=True).click()
+        page.reload()
         page.locator('#connection-workspace').wait_for(state='visible')
         page.locator('#connection-select').select_option('browser-agent')
         page.screenshot(path=str(ROOT/'.worktrees/gateway-connections-ui.png'),full_page=True)

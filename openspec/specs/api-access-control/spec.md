@@ -97,39 +97,37 @@ dùng `==`.
 > điều khiển được vế trái, nên chỉ cần `Authorization: Bearer á` là mọi endpoint hỏng —
 > **một đường sập gọi được mà không cần biết khoá**. Phải so trên `bytes`.
 
-### Requirement: Người xem nhập khoá một lần, và khoá không lọt vào URL
+### Requirement: Người dùng đăng nhập bằng tài khoản admin, và phiên không lọt vào URL
 
-Giao diện SHALL hỏi khoá khi chưa có, ghi nhớ cho các lần sau, và gửi kèm mọi yêu cầu.
-Khoá MUST NOT xuất hiện trong URL, tham số truy vấn, hay bất kỳ chỗ nào bị ghi vào nhật ký
-máy chủ.
+Giao diện SHALL đòi đăng nhập bằng tên và mật khẩu khi chưa có phiên, và gửi phiên kèm mọi
+yêu cầu. Giao diện MUST NOT nhận khoá API làm cách vào. Phiên và mật khẩu MUST NOT xuất hiện
+trong URL, tham số truy vấn, hay bất kỳ chỗ nào bị ghi vào nhật ký máy chủ.
 
-Lý do: `web/js/api.js` đã sẵn cách ghi đè địa chỉ bằng `?api=...`, nên lối "cứ thêm
-`?key=...` cho nhanh" rất dễ được chọn. Tham số truy vấn nằm trong nhật ký truy cập, trong
-lịch sử trình duyệt, và trong header `Referer` gửi sang bên thứ ba.
+Lý do: tham số truy vấn nằm trong nhật ký truy cập, trong lịch sử trình duyệt, và trong
+header `Referer` gửi sang bên thứ ba.
 
 #### Scenario: Vào dashboard lần đầu
 
-- **WHEN** chưa có khoá được lưu
-- **THEN** giao diện SHALL hỏi khoá trước khi gọi endpoint dữ liệu nào
+- **WHEN** chưa có phiên
+- **THEN** giao diện SHALL đòi đăng nhập trước khi gọi endpoint dữ liệu nào
 
-#### Scenario: Khoá sai hoặc đã bị đổi
+#### Scenario: Phiên hết hạn hoặc mật khẩu đã đổi
 
 - **WHEN** máy chủ trả 401
-- **THEN** giao diện SHALL nói *khoá không đúng* và hỏi lại
-- **AND** MUST NOT dùng chung lời với *"chưa bật backend"* — hai tình huống này đòi hai
-  hành động khác nhau
+- **THEN** giao diện SHALL nói *phiên đã hết hạn* và đòi đăng nhập lại
+- **AND** MUST NOT dùng chung lời với *"chưa bật backend"*
 
-#### Scenario: Khoá không lọt vào URL
+#### Scenario: Phiên không lọt vào URL
 
-- **WHEN** khoá được gửi lên máy chủ
+- **WHEN** phiên được gửi lên máy chủ
 - **THEN** nó SHALL nằm trong header
 - **AND** MUST NOT nằm trong `location.search` hay đường dẫn
 
 #### Scenario: Địa chỉ backend bị đổi bằng tham số truy vấn
 
-- **WHEN** trang được mở với một địa chỉ backend khác địa chỉ đã lưu khoá
-- **THEN** giao diện SHALL hỏi khoá mới cho địa chỉ đó
-- **AND** MUST NOT gửi khoá đã lưu của địa chỉ khác sang địa chỉ mới
+- **WHEN** trang được mở với một địa chỉ backend khác địa chỉ đã đăng nhập
+- **THEN** giao diện SHALL đòi đăng nhập riêng cho địa chỉ đó
+- **AND** MUST NOT gửi phiên của địa chỉ khác sang địa chỉ mới
 
 > Phát hiện lúc tự soát 21/08/2026. `web/js/api.js` đã có sẵn `?api=http://may-khac:8000`
 > để trỏ sang máy khác. Trước change này tham số đó chỉ quyết định **đọc dữ liệu từ đâu**;

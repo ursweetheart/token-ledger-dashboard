@@ -197,7 +197,7 @@ def apply_config(cn, rows, dry_run=False):
                         "VALUES (%s,%s,%s,NULL,false,NULL,%s,NULL,%s,false)",
                         (aid, row["code"], row["name"], row["reporting_start_date"], row["active"]))
             unit = f"__gateway_{aid}__"
-            label = f"Gateway: {row['name']} (department unknown)"
+            label = row["name"]
             cur.execute("INSERT INTO dim_unit(unit_id,agent_id,name,parent_id,level,path,is_technical) "
                         "VALUES (%s,%s,%s,NULL,0,%s,true)", (unit, aid, label, label))
             single = row["user_mode"] == "single"

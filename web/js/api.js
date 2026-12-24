@@ -67,10 +67,8 @@
      `X-Dashboard-Key`: ngày lên JWT theo người, header KHÔNG đổi tên - chỉ
      đổi thứ nằm sau chữ `Bearer`. Frontend viết một lần.
 
-     localStorage gắn theo origin, nên mỗi máy nhập một lần. Không phải chỗ
-     cất bí mật an toàn - nhưng khoá này vốn là khoá DÙNG CHUNG, ai xem được
-     dashboard thì đã biết nó rồi. */
-  /* KHOÁ CẤT THEO TỪNG ĐỊA CHỈ BACKEND, không cất một khoá dùng cho mọi nơi.
+     Từ 23/12/2026 trình duyệt chỉ giữ PHIÊN ADMIN, không còn ô nhập khoá đọc. */
+  /* PHIÊN CẤT THEO TỪNG ĐỊA CHỈ BACKEND, không cất một phiên dùng cho mọi nơi.
 
      Đây không phải chuyện tiện dụng, mà là bịt một lỗ do CHÍNH change này mở
      ra. `base()` ngay phía trên cho phép đổi địa chỉ backend bằng `?api=...`.
@@ -81,31 +79,36 @@
          -> trinh duyet dinh kem khoa cua nguoi bam vao request toi host do
          -> khong canh bao nao, vi day van la mot tinh nang co that
 
-     Cất theo địa chỉ thì một địa chỉ lạ đơn giản là KHÔNG có khoá nào: người
-     dùng gặp ô nhập khoá và phải tự gõ vào — tức phải cố ý. Và nó cũng đúng
-     hơn về bản chất: hai máy chủ khác nhau vốn là hai khoá khác nhau. */
-  var KEY_PREFIX = "tokenledger.key:";
+     Cất theo địa chỉ thì một địa chỉ lạ đơn giản là KHÔNG có phiên nào: người
+     dùng gặp màn hình đăng nhập và phải tự gõ vào — tức phải cố ý. */
 
-  function tenKho() { return KEY_PREFIX + base(); }
+  /* Khoá đọc mà các bản trước đã lưu: không còn dùng, xoá để khỏi nằm lại trong máy. */
+  try {
+    Object.keys(global.localStorage).forEach(function (k) {
+      if (k.indexOf("tokenledger.key:") === 0) global.localStorage.removeItem(k);
+    });
+  } catch (e) {}
 
-  function khoa() {
+  /* PHIÊN ADMIN: token do /api/auth/login cấp, hết hạn sau 8 giờ. Nằm trong
+     sessionStorage (mất khi đóng tab), không vào localStorage, vì token này sửa được
+     cấu hình kết nối. */
+  var SESSION_PREFIX = "tokenledger.admin:";
+
+  function phien() {
     try {
-      var k = global.localStorage.getItem(tenKho());
-      if (k) return k;
+      var s = JSON.parse(global.sessionStorage.getItem(SESSION_PREFIX + base()));
+      if (s && s.token && s.expires_at * 1000 > Date.now()) return s;
     } catch (e) {}
-    return base().indexOf("55440") !== -1 ? "pricing-test-only" : "";
+    return null;
   }
 
-  function datKhoa(v) {
-    try {
-      if (v) {
-        v = String(v).trim().replace(/^bearer\s+/i, "").replace(/^["']|["']$/g, "");
-        global.localStorage.setItem(tenKho(), v);
-      } else {
-        global.localStorage.removeItem(tenKho());
-      }
-      return true;
-    } catch (e) { return false; }
+  function xoaPhien() {
+    try { global.sessionStorage.removeItem(SESSION_PREFIX + base()); } catch (e) {}
+  }
+
+  function khoa() {
+    var s = phien();
+    return s ? s.token : "";
   }
 
   /* Lỗi mang theo ĐỦ THÔNG TIN để phân loại được, không chỉ một câu chữ.
@@ -471,8 +474,7 @@
     gatewayIdentities: function (query) {
       return quotaCall('/api/gateway-identities?' + new URLSearchParams(query).toString(), 'GET');
     },
-    /* Sức khỏe agent. Hai hàm đọc dùng khoá đọc; hai hàm ghi đòi khoá quản trị kết nối,
-       do agent-health.js giữ trong bộ nhớ - không bao giờ vào localStorage. */
+    /* Sức khỏe agent. Hai hàm đọc dùng khoá đọc; hai hàm ghi nhận khoá riêng nếu có. */
     agentHealth: function () { return quotaCall('/api/agent-health', 'GET'); },
     agentHealthRun: function (id) {
       return quotaCall('/api/agent-health/runs/' + encodeURIComponent(id), 'GET');
@@ -502,10 +504,25 @@
     },
     base: base,
 
-    /* Khoá đọc API. app.js gọi `datKhoa()` khi người dùng bấm nút, rồi gọi lại
-       `load()`. File này vẫn KHÔNG vẽ gì - đó là hợp đồng ghi ở đầu file. */
+    /* Token gửi kèm mọi lời gọi; rỗng khi chưa đăng nhập. File này KHÔNG vẽ gì. */
     khoa: khoa,
-    datKhoa: datKhoa,
+
+    /* Đăng nhập admin. Cùng hợp đồng `{ok, ...}` không ném như các hàm ghi bên dưới. */
+    phien: phien,
+    xoaPhien: xoaPhien,
+    dangNhap: function (username, password) {
+      return quotaCall('/api/auth/login', 'POST', { username: username, password: password }).then(function (r) {
+        if (!r.ok) return r;
+        try { global.sessionStorage.setItem(SESSION_PREFIX + base(), JSON.stringify(r.data)); }
+        catch (e) { return { ok: false, message: 'Trình duyệt không cho lưu phiên đăng nhập.' }; }
+        return { ok: true };
+      });
+    },
+    dangXuat: function () {
+      var s = phien();
+      xoaPhien();
+      return s ? quotaCall('/api/auth/logout', 'POST', undefined, s.token) : Promise.resolve({ ok: true });
+    },
 
     /* ─── HẠN MỨC ────────────────────────────────────────────────────────
        Ba hàm này là ĐƯỜNG GHI DUY NHẤT của cả frontend. Mọi thứ khác trong
@@ -570,13 +587,13 @@
       /* Chưa có khoá thì KHÔNG gọi endpoint dữ liệu nào, kể cả /api/health.
          Cứ gọi rồi nhận 401 cũng ra cùng màn hình, nhưng nó ghi một dòng 401
          vào log máy chủ mỗi lần ai đó mở trang - và tệ hơn: nó biến "chưa
-         nhập khoá bao giờ" thành "khoá sai", tức nói sai chuyện đang xảy ra. */
+         đăng nhập bao giờ" thành "hết phiên", tức nói sai chuyện đang xảy ra. */
       if (!khoa()) {
         return Promise.resolve({
           ok: false,
           error: {
             kind: "need-key",
-            message: "chua nhap khoa doc API",
+            message: "chua dang nhap",
             apiBase: base()
           }
         });

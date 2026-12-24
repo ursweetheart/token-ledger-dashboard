@@ -298,22 +298,31 @@ def _catalog() -> dict[str, dict]:
     return {s["skuId"]: s for s in json.loads(SKU_CATALOG.read_text(encoding="utf-8"))}
 
 
-def sku_aliases(cat: dict[str, dict]) -> list[tuple]:
+def sku_aliases(cat: dict[str, dict], allow_invoice_names: bool = False) -> list[tuple]:
     """dim_metric_alias cho nguồn 'billing_sku'.
 
     Catalog KHÔNG có trường nào nói input/output/cached - cả 597 SKU đều
     resourceGroup='Gemini', usageType='OnDemand'. Nên vẫn phải đọc mô tả, nhưng
     đọc `description` của catalog (Google sở hữu) thay vì `sku_name` trong CSV
     xuất ra.
+
+    `allow_invoice_names` (04/11/2026): SKU CHUA CO trong catalog tren dia thi lay
+    `sku_name` cua hoa don lam mo ta, CO IN RA tung SKU. Dung khi chua keo lai
+    catalog duoc (scripts/pull_sku_catalog.py can `gcloud auth login`). Mac dinh
+    TAT: thieu SKU van la loi dung han nhu truoc. Keo lai catalog roi sinh lai
+    file nay thi cac dong do tu tro ve mo ta chinh chu.
     """
     sku: dict[str, str] = {}
     with open(BILLING, encoding="utf-8-sig") as h:
         for r in csv.DictReader(h):
             sku[r["sku_id"]] = r["sku_name"]
 
-    out, failed = [], []
+    out, failed, from_invoice = [], [], []
     for sid, csv_name in sorted(sku.items()):
         s = cat.get(sid)
+        if not s and allow_invoice_names:
+            s = {"description": csv_name}
+            from_invoice.append(f"{sid} '{csv_name}'")
         if not s:
             failed.append(f"SKU {sid} '{csv_name[:60]}' is not in the catalog")
             continue
@@ -325,6 +334,10 @@ def sku_aliases(cat: dict[str, dict]) -> list[tuple]:
         out.append(("billing_sku", sid, description, "token", kind, None, None))
     if failed:
         raise SystemExit("SKUs that cannot be looked up:\n  " + "\n  ".join(failed))
+    if from_invoice:
+        print(f"WARNING: {len(from_invoice)} SKUs are not in {SKU_CATALOG.name} - kind taken from"
+              f" the INVOICE sku_name (--allow-invoice-sku-names). They get no catalog price."
+              f" Re-pull the catalog and regenerate:\n  " + "\n  ".join(from_invoice))
     return out
 
 
@@ -423,12 +436,20 @@ def price_table(cat: dict[str, dict]) -> list[tuple]:
 
 
 def main() -> None:
+    import argparse
     sys.stdout.reconfigure(encoding="utf-8")
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                allow_abbrev=False)
+    p.add_argument("--allow-invoice-sku-names", action="store_true",
+                   help="For SKUs missing from the on-disk catalog, take the kind from the"
+                        " invoice sku_name instead of stopping (no price for them)")
+    args = p.parse_args()
     ranges = data_range()
     aliases = model_aliases()
     cat = _catalog()
     metrics = metric_aliases()
-    skus = sku_aliases(cat)
+    skus = sku_aliases(cat, args.allow_invoice_sku_names)
     prices = price_table(cat)
 
     out: list[str] = []

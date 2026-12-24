@@ -5,3 +5,8 @@ agents:
   user_mode: multiple
   reporting_start_date: '2026-10-12'
   active: true
+- code: call-analyst
+  name: Phân tích cuộc gọi giao dịch viên
+  user_mode: single
+  reporting_start_date: '2026-11-04'
+  active: true

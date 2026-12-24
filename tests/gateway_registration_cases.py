@@ -128,6 +128,8 @@ def test_apply_atomic_idempotent_and_readonly_preview(database):
     assert snapshot(dsn) == before
     assert query(dsn, "SELECT last_value,is_called FROM gateway_agent_id_seq") == seq
     apply(dsn, config())
+    # The dashboard shows this name as the department.
+    assert query(dsn, "SELECT name,path FROM dim_unit") == [("Support Helper", "Support Helper")]
     once = snapshot(dsn)
     assert apply(dsn, config())[0]["action"] == "unchanged"
     assert snapshot(dsn) == once
