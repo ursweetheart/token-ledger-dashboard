@@ -46,6 +46,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import connect  # noqa: E402
+import history  # noqa: E402
 import logs  # noqa: E402
 
 log = logs.get_logger("load_tla_contract")
@@ -80,6 +81,8 @@ def main() -> None:
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 allow_abbrev=False)
     p.add_argument("--db", default=connect.DEFAULT_DSN)
+    p.add_argument("--accept-removed", action="store_true",
+                   help="Replace a day even when the file dropped rows of it")
     args = p.parse_args()
 
     folder = _latest(ROOT / "data" / "raw_web" / "tla-hd", SRC_FILE)
@@ -89,7 +92,6 @@ def main() -> None:
              payload["tu_ngay"], payload["den_ngay"], payload["keo_luc"])
 
     cn, ph = connect.open_db(args.db)
-    cn.cursor().execute("DELETE FROM fact_app_daily")
 
     # ── ba bang tra cuu ───────────────────────────────────────────────
     by_uid = dict(connect.query(
@@ -161,15 +163,23 @@ def main() -> None:
         log.info("  merged %d file rows that share (day, account, model) after mapping"
                  " unresolvable people to the unattributed account", merged)
 
-    n = connect.insert_many(cn, ph, "fact_app_daily", COLUMNS, out_rows)
+    # row_id is only a serial number: continue after the rows of the days that stay.
+    days = {r["day"] for r in rows}
+    base = max((i for i, d in connect.query(cn, "SELECT row_id, day::text FROM fact_app_daily")
+                if d not in days), default=0)
+    out_rows = [(base + r[0], *r[1:]) for r in out_rows]
+    history.replace_blocks(cn, "fact_app_daily", COLUMNS, out_rows, block=["day"],
+                           identity=["account_id", "raw_model"],
+                           accept_removed=args.accept_removed)
 
     # ── NGHIEM THU ───────────────────────────────────────────────────
     # Doi chieu voi CHINH FILE NGUON o moi lan chay, khong ghim so cung.
     errors = []
     want_calls = sum(r["calls"] or 0 for r in rows)
     want_tokens = sum(r["total_tokens"] or 0 for r in rows)
-    actual = connect.query_one(cn, "SELECT COUNT(*), SUM(calls), SUM(total_tokens)"
-                               " FROM fact_app_daily")
+    loaded = [(c, t) for d, c, t in connect.query(
+        cn, "SELECT day::text, calls, total_tokens FROM fact_app_daily") if d in days]
+    actual = (len(loaded), sum(c for c, _ in loaded), sum(t for _, t in loaded))
     if actual[0] != len(out_rows):
         errors.append(f"loaded {actual[0]} rows != {len(rows)} rows in the file"
                       f" minus {merged} merged")
@@ -193,7 +203,7 @@ def main() -> None:
         errors.append(f"{dupes} duplicated (day, account, model) tuples - the pull is broken")
 
     log.info("  fact_app_daily: %d rows, %s calls, %s tokens",
-             n, f"{int(actual[1] or 0):,}", f"{int(actual[2] or 0):,}")
+             actual[0], f"{int(actual[1] or 0):,}", f"{int(actual[2] or 0):,}")
     if skipped:
         for name, calls in sorted(skipped.items()):
             log.info("  DROPPED (%d calls): model %r - %s", calls, name, NOT_A_MODEL[name])

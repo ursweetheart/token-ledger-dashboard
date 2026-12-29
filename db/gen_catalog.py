@@ -143,6 +143,12 @@ def q(s) -> str:
     return "'" + str(s).replace("'", "''") + "'"
 
 
+def upsert(key: str, *columns: str) -> str:
+    """Kết câu INSERT của danh mục: chạy lại được trên database đã có dòng."""
+    sets = ", ".join(f"{c} = EXCLUDED.{c}" for c in columns)
+    return f"ON CONFLICT ({key}) DO UPDATE SET {sets};"
+
+
 def data_range() -> dict[str, tuple[str, str]]:
     days: dict[str, list[str]] = collections.defaultdict(list)
     with open(BILLING, encoding="utf-8-sig") as h:
@@ -460,6 +466,15 @@ def main() -> None:
     A("-- ==============================================================")
     A("")
     A("-- 8 agents. Date range DERIVED FROM THE DATA; is_running set by hand (item C3).")
+    # Kept history points at these ids: stop rather than give an id a new meaning.
+    for table, key, column, pairs in (
+            ("dim_agent", "agent_id", "code", [(a[0], a[1]) for a in AGENTS]),
+            ("dim_model", "model_id", "name", [(i, t) for i, t, _ in MODELS])):
+        values = ", ".join(f"({i}, {q(n)})" for i, n in pairs)
+        A(f"DO $$ BEGIN IF EXISTS (SELECT 1 FROM {table} t JOIN (VALUES {values})"
+          f" AS v(id, name) ON t.{key} = v.id AND t.{column} <> v.name) THEN"
+          f" RAISE EXCEPTION '{table}: an id would change meaning - nothing loaded';"
+          f" END IF; END $$;")
     A("INSERT INTO dim_agent (agent_id, code, name, gcp_project_id, has_org_tree,")
     A("                       project_created_at, data_from, data_to,")
     A("                       is_running, has_google_source) VALUES")
@@ -471,16 +486,20 @@ def main() -> None:
         rows.append(f"  ({aid}, {q(code)}, {q(name)}, {q(proj)}, {str(tree).upper()}, "
                     f"{q(created)}, {q(first)}, {'NULL' if running else q(last)}, "
                     f"{str(running).upper()}, {str(google).upper()})")
-    A(",\n".join(rows) + ";")
+    A(",\n".join(rows))
+    A(upsert("agent_id", "code", "name", "gcp_project_id", "has_org_tree",
+             "project_created_at", "data_from", "data_to", "is_running", "has_google_source"))
     A("")
     A(f"-- {len(MODELS)} models, canonical hyphenated names.")
     A("INSERT INTO dim_model (model_id, name, family, provider) VALUES")
-    A(",\n".join(f"  ({i}, {q(t)}, {q(f)}, 'Google')" for i, t, f in MODELS) + ";")
+    A(",\n".join(f"  ({i}, {q(t)}, {q(f)}, 'Google')" for i, t, f in MODELS))
+    A(upsert("model_id", "name", "family", "provider"))
     A("")
     A(f"-- {len(aliases)} mappings. The three sources name models in three different ways:")
     A("--   billing 'gemini-embedding-001'  <->  monitoring 'gemini-embedding-1.0'")
     A("INSERT INTO dim_model_alias (source, raw_name, model_id) VALUES")
-    A(",\n".join(f"  ({q(s)}, {q(t)}, {m})" for s, t, m in aliases) + ";")
+    A(",\n".join(f"  ({q(s)}, {q(t)}, {m})" for s, t, m in aliases))
+    A(upsert("source, raw_name", "model_id"))
     A("")
     A(f"-- {len(metrics) + len(skus)} measurement aliases: {len(metrics)} monitoring")
     A(f"-- measures + {len(skus)} invoice SKUs. Replaces guessing names with")
@@ -488,7 +507,8 @@ def main() -> None:
     A("INSERT INTO dim_metric_alias (source, raw_name, label, measures, kind,"
       " metric_kind, value_type) VALUES")
     A(",\n".join(f"  ({q(s)}, {q(t)}, {q(lb)}, {q(me)}, {q(k)}, {q(mk)}, {q(vt)})"
-                 for s, t, lb, me, k, mk, vt in metrics + skus) + ";")
+                 for s, t, lb, me, k, mk, vt in metrics + skus))
+    A(upsert("source, raw_name", "label", "measures", "kind", "metric_kind", "value_type"))
     A("")
     A(f"-- {len(prices)} OFFICIAL prices from Cloud Billing Catalog (USD / 1 million tokens).")
     A("-- This table used to be EMPTY. Each model takes the price of the SKU with the")
@@ -500,11 +520,13 @@ def main() -> None:
     A(",\n".join(f"  ({m}, {q(d)}, {'NULL' if i is None else f'{i:.8f}'},"
                  f" {'NULL' if o is None else f'{o:.8f}'},"
                  f" {'NULL' if c is None else f'{c:.8f}'}, 'google')"
-                 for m, d, i, o, c in prices) + ";")
+                 for m, d, i, o, c in prices))
+    A(upsert("model_id, effective_from", "price_input", "price_output", "price_cached", "source"))
     A("")
     A("-- Hard-coded FX rate (decision M-F). Pull it from an API later; the structure stays.")
     A(f"INSERT INTO ref_fx (day, vnd_per_usd, source) VALUES "
-      f"({q(FX_DAY)}, {VND_RATE}, 'hardcoded (app.js)');")
+      f"({q(FX_DAY)}, {VND_RATE}, 'hardcoded (app.js)')")
+    A(upsert("day", "vnd_per_usd", "source"))
     A("")
     A("-- Ralli is capped by TOKENS, six other agents by MONEY. No conversion.")
     A("-- Tools Quizzer has no budget: app.js already dropped it from the list.")
@@ -515,7 +537,8 @@ def main() -> None:
             budgets.append(f"  ({aid}, {q(BUDGET_MONTH)}, {BUDGET_USD[name]}, NULL)")
         elif code == "ralli":
             budgets.append(f"  ({aid}, {q(BUDGET_MONTH)}, NULL, {RALLI_BUDGET_TOKENS})")
-    A(",\n".join(budgets) + ";")
+    A(",\n".join(budgets))
+    A(upsert("agent_id, month", "budget_usd", "budget_tokens"))
     A("")
 
     OUT.write_text("\n".join(out), encoding="utf-8")

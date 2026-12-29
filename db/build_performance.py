@@ -123,7 +123,17 @@ def load_latency(cn, dc) -> tuple[int, list[str]]:
                      ["day", "agent_id", "samples", "p50_seconds", "p95_seconds",
                       "p95_bucket_from", "p95_bucket_to", "p99_seconds",
                       "enough_samples", "source"],
-                     [(*r, "monitoring") for r in rows])
+                     [(*r, "monitoring") for r in rows],
+                     # Google truncates old days: a pull with fewer samples never wins.
+                     on_conflict="ON CONFLICT (day, agent_id, source) DO UPDATE SET"
+                                 " samples = EXCLUDED.samples,"
+                                 " p50_seconds = EXCLUDED.p50_seconds,"
+                                 " p95_seconds = EXCLUDED.p95_seconds,"
+                                 " p95_bucket_from = EXCLUDED.p95_bucket_from,"
+                                 " p95_bucket_to = EXCLUDED.p95_bucket_to,"
+                                 " p99_seconds = EXCLUDED.p99_seconds,"
+                                 " enough_samples = EXCLUDED.enough_samples"
+                                 " WHERE EXCLUDED.samples >= fact_latency_daily.samples")
     return n, sorted(set(unknown))
 
 
@@ -268,7 +278,7 @@ def main() -> None:
 
     cur = cn.cursor()
     cur.execute("DELETE FROM fact_perf_daily")
-    cur.execute("DELETE FROM fact_latency_daily")
+    cur.execute("DELETE FROM fact_latency_daily WHERE source = 'gateway'")
 
     n_calls = load_call_counts(cn, dc)
     n_latency, unknown_projects = load_latency(cn, dc)

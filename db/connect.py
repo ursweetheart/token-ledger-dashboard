@@ -239,51 +239,14 @@ def apply_migrations(dsn: str) -> None:
         ACTIVE_DSN = None
 
 
-# Bảng mà `rebuild()` KHÔNG xoá dòng. Dòng của chúng do MIGRATION ghi, không do data/
-# hay 02_catalog.sql. Một database đã có sẵn không bao giờ chạy lại migration, nên xoá
-# những dòng này là mất vĩnh viễn.
-#   alembic_version  sổ migration. Xoá thì lần upgrade kế tiếp chạy lại 001 lên bảng đang có.
-#   ref_source       4 nguồn, gieo ở db/migrations/sql/001_baseline.sql. Đo 14/09/2026 trên
-#                    database diễn tập: xoá nó thì load_ralli chết với fact_call_source_fkey.
-# Không bảng nào ở đây có khoá ngoại trỏ sang bảng khác, nên TRUNCATE ... CASCADE các bảng
-# còn lại không lan tới chúng. tests/test_connect_migrations.py quét mọi migration và ĐỎ nếu
-# có migration ghi dòng vào một bảng chưa có tên ở đây.
-KEEP_ON_REBUILD = ("alembic_version", "ref_source", "ref_gateway_takeover", "ref_model_catalog",
-                   "ref_model_price_version", "ref_price_sync_state",
-                   "gateway_connection_profile", "gateway_connection_operation",
-                   "gateway_connection_key", "gateway_connection_audit",
-                   "gateway_connection_deployment",
-                   "agent_health_setting", "agent_health_run")
-
-
 def rebuild(dsn: str):
-    """Dựng lại toàn bộ từ data/: migration tại chỗ, xoá dòng, nạp 02_catalog.sql.
+    """Migration tại chỗ rồi thêm / cập nhật danh mục 02_catalog.sql. KHÔNG XOÁ DÒNG NÀO.
 
-    CHỈ dùng khi sắp nạp lại mọi thứ từ data/ (scripts/rebuild_db.py). Mọi dòng
-    của mọi bảng dữ liệu sẽ bị xoá.
+    Trước change merge-monitoring-history-instead-of-truncating hàm này TRUNCATE mọi
+    bảng rồi nạp lại từ data/. Database nay giữ cả lịch sử mà data/ có thể không còn,
+    nên mỗi loader tự thay đúng phần nó có (db/history.py).
 
-    KHÔNG CÒN DROP SCHEMA (đổi 14/09/2026)
-    ---------------------------------------
-    Bản trước bắt đầu bằng `DROP SCHEMA public CASCADE`. Lệnh đó xoá luôn mọi
-    GRANT: trên schema, trên từng bảng, và cả `ALTER DEFAULT PRIVILEGES ... IN
-    SCHEMA public` của docker/read-only-api.sql. Ngày 02/09/2026, `api_readonly`
-    đọc được 0/20 bảng suốt 38 phút sau một lần dựng lại.
-
-    Hàm này cần bảng danh mục TRỐNG, vì nạp 02_catalog.sql vào bảng đã có dòng là
-    đụng khoá chính. TRUNCATE cho bảng trống mà vẫn giữ nguyên bảng, view, schema
-    và quyền. Xem change `stop-a-later-pull-from-shrinking-an-earlier-one`, D5.
-
-    MỘT GIAO DỊCH: TRUNCATE và nạp danh mục được commit cùng lúc, nên không có
-    lúc nào danh mục trống một nửa mà vẫn nhìn thấy được từ ngoài.
-
-    Danh sách bảng đọc từ pg_tables, không ghi cứng: migration 008, 011, 012 đều
-    thêm bảng, và một danh sách ghi cứng sẽ bỏ sót bảng mới mà không báo gì.
-    Chỉ giữ lại các bảng trong `KEEP_ON_REBUILD`: dòng của chúng do chính migration
-    ghi, và database đã có sẵn thì không chạy lại migration.
-
-    Hai đường dùng chung một chuỗi migration:
-        rebuild()              migration  ->  xoá dòng  ->  danh mục
-        alembic upgrade head   (không xoá gì, database giữ nguyên dữ liệu)
+    Danh mục nạp trong MỘT giao dịch; mã định danh đổi nghĩa thì dừng.
     """
     catalog = DB_DIR / "02_catalog.sql"
     if not catalog.exists():
@@ -303,17 +266,6 @@ def rebuild(dsn: str):
     apply_migrations(dsn)
 
     cn, placeholder = open_db(dsn)
-    with cn.cursor() as cur:
-        cur.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
-        names = [name for (name,) in cur.fetchall()]
-        if 'ref_model_catalog' in names:
-            cn.close()
-            raise RuntimeError('Refusing rebuild: dim_model CASCADE would erase pricing history. Use incremental ingestion.')
-        tables = [name for name in names if name not in KEEP_ON_REBUILD]
-        # TRUNCATE với danh sách rỗng là lỗi cú pháp của PostgreSQL.
-        if tables:
-            quoted = ", ".join('"' + name.replace('"', '""') + '"' for name in tables)
-            cur.execute(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE")
     run_sql_file(cn, placeholder, catalog)
     cn.commit()
     return cn, placeholder

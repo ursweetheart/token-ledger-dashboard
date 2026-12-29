@@ -36,6 +36,28 @@ jobs:
       - run: python -m pip install -r backend/requirements.txt pytest httpx
       - run: python -m pytest tests/connection_config_cases.py tests/connection_auth_cases.py tests/connection_rollout_cases.py tests/connection_quota_cases.py tests/admin_login_cases.py -q
 
+  history-preservation:
+    name: Loading data keeps history
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: connection_ledger_test
+        ports: ['55439:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      CONNECTION_TEST_DSN: postgresql://postgres:ci@127.0.0.1:55439/connection_ledger_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt pytest
+      - run: python -m pytest tests/history_preservation_cases.py -q
+
   # ---------------------------------------------------------------------------
   # Canh cấu hình. Nhóm rẻ nhất, và là nhóm bắt đúng lỗi đã thật sự xảy ra:
   # ngày 12/09 địa chỉ bind của `web` bị để ở chế độ máy phát triển.
@@ -334,7 +356,9 @@ jobs:
       # commit tep do thi cong them 3 TRONG CUNG commit.
       # Moc do 29/12/2026: 253 -> 255, them 2 phep kiem dia chi tu kiem tra web theo WEB_BIND.
       # Gop main vao Tuan-develop: 253 + 5 + 2 = 260.
-      EXPECTED_PY: "260"
+      # change merge-monitoring-history-instead-of-truncating: 260 -> 256, 6 phep kiem
+      # cua rebuild xoa trang thay bang 2 phep kiem cho rebuild khong xoa gi.
+      EXPECTED_PY: "256"
       # Kết xuất phép kiểm có tiếng Việt có dấu. Thiếu biến này thì ở một số
       # môi trường tiến trình chết giữa chừng khi in ra bảng mã không đỡ nổi.
       PYTHONIOENCODING: utf-8
