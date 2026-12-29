@@ -231,7 +231,9 @@ jobs:
       # Moc do 20/09/2026 (lan 2): 96 -> 98, khoa lai hanh vi ba nut cua tab
       # Setting sau khi bo phuong an mot nut doi nghia theo trang thai.
       # The branch adds three agent-scope checks on top of main's 98.
-      EXPECTED_JS: "122"
+      # Moc do 24/12/2026: 122 -> 126, agent chi co hoa don (co token, khong co so luot)
+      # khong con bi hien la "chua dung".
+      EXPECTED_JS: "126"
     steps:
       - uses: actions/checkout@v4
 
@@ -323,7 +325,8 @@ jobs:
       # Cung ngay: 244 -> 253, them 9 phep kiem khi ket qua thanh tai lieu JSON o ca DB
       # va tep result.json (case giu cau hoi/response, tep giong ban DB, khong ghi duoc
       # tep van xong, kind/app_url/question_field bat buoc).
-      EXPECTED_PY: "253"
+      # Moc do 29/12/2026: 253 -> 255, them 2 phep kiem dia chi tu kiem tra web theo WEB_BIND.
+      EXPECTED_PY: "255"
       # Kết xuất phép kiểm có tiếng Việt có dấu. Thiếu biến này thì ở một số
       # môi trường tiến trình chết giữa chừng khi in ra bảng mã không đỡ nổi.
       PYTHONIOENCODING: utf-8

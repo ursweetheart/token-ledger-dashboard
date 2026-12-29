@@ -273,11 +273,14 @@ def group_b_totals(a: Audit) -> None:
     # don, nen dong nao co CA HAI thi tien gateway bi BO. Ngay hoa don cho ngay
     # 31/08 ve la hai nguon trung khoa, va phep cong thang se tinh doi.
     # Dieu kien NOT EXISTS duoi day lay dung phan gateway ma view thuc su dung.
-    src_cost = a.num("SELECT SUM(cost_usd) FROM fact_billing_daily")
+    # Doc `usage_counted` tu migration 017: tu moc trong ref_gateway_takeover, hoa don
+    # cua agent da qua Gateway khong duoc tinh nua. Hoa don GOC van duoc kiem rieng o
+    # duoi ("Invoice tokens" va "Invoice cost": source == fact_usage_daily).
+    src_cost = a.num("SELECT SUM(cost_usd) FROM usage_counted WHERE source='billing'")
     gw_cost = a.num("""
-        SELECT COALESCE(SUM(g.cost_usd), 0) FROM fact_usage_daily g
+        SELECT COALESCE(SUM(g.cost_usd), 0) FROM usage_counted g
          WHERE g.source = 'gateway'
-           AND NOT EXISTS (SELECT 1 FROM fact_usage_daily b
+           AND NOT EXISTS (SELECT 1 FROM usage_counted b
                             WHERE b.source = 'billing' AND b.day = g.day
                               AND b.agent_id = g.agent_id
                               AND b.model_id = g.model_id)""")
@@ -309,6 +312,10 @@ def group_b_totals(a: Audit) -> None:
                            " WHERE source='billing'")
     a.check(src_tokens == billing_tokens, "Invoice tokens: source == fact_usage_daily",
             f"{src_tokens:,.0f} != {billing_tokens:,.0f}")
+    raw_cost = a.num("SELECT SUM(cost_usd) FROM fact_billing_daily")
+    rolled_cost = a.num("SELECT SUM(cost_usd) FROM fact_usage_daily WHERE source='billing'")
+    a.check(abs(raw_cost - rolled_cost) < 1e-4, "Invoice cost: source == fact_usage_daily",
+            f"${raw_cost:.6f} != ${rolled_cost:.6f}")
 
     # usage_resolved phải là MỘT dòng cho mỗi (day, agent, model). Nhiều hơn là
     # view đang nhân bản dòng - tức mọi tổng đọc từ nó đều to lên âm thầm.
@@ -329,7 +336,7 @@ def group_b_totals(a: Audit) -> None:
     double_counted = a.num("""
         SELECT COUNT(*) FROM usage_resolved v
         JOIN (SELECT day, agent_id, model_id, source, SUM(total_tokens) AS t
-              FROM fact_usage_daily GROUP BY day, agent_id, model_id, source) f
+              FROM usage_counted GROUP BY day, agent_id, model_id, source) f
           ON f.day = v.day AND f.agent_id = v.agent_id
          AND f.model_id = v.model_id AND f.source = v.token_source
         WHERE v.total_tokens <> f.t""")

@@ -20,18 +20,20 @@ function loadOutliers(groups) {
     groupAgg: () => groups
   };
   vm.createContext(sandbox);
-  vm.runInContext(src[0], sandbox);
+  vm.runInContext("function num(x){return Number(x)||0;}\n"
+    + appSource.match(/function inUse\(g\)\{.*\}/)[0] + "\n" + src[0], sandbox);
   return sandbox.agentCostOutliers([]);
 }
 
-test("chỉ agent có CẢ chi phí lẫn request mới vào mẫu", () => {
+test("chỉ agent có CẢ chi phí lẫn sử dụng mới vào mẫu", () => {
   const o = loadOutliers([
     { key: "A", cost: 10, r: 100 },
     { key: "B", cost: 0, r: 50 },    // có request, chưa quy được tiền
-    { key: "C", cost: 5, r: 0 }      // có tiền, không request trong kỳ
+    { key: "C", cost: 5, r: 0 },     // có tiền, không lượt gọi lẫn token trong kỳ
+    { key: "D", cost: 30, r: 0, tokens: 9 }  // chỉ có hoá đơn: không có số lượt nhưng có dùng
   ]);
-  assert.equal(o.sample, 1, "B và C phải bị loại khỏi mẫu");
-  assert.equal(o.avg, 10);
+  assert.equal(o.sample, 2, "B và C phải bị loại khỏi mẫu");
+  assert.equal(o.avg, 20);
 });
 
 test("ngưỡng là VƯỢT 30%, không phải đạt 30%", () => {

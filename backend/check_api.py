@@ -178,14 +178,16 @@ def against_database(c: Check, base: str) -> None:
         #
         # KHONG noi long nguong de no qua. Sua CONG THUC cho dung dinh nghia moi
         # cua view - chinh la truong hop duy nhat duoc phep sua mot phep kiem.
-        db_cost = connect.query_one(cn, "SELECT SUM(cost_usd) FROM fact_billing_daily")[0]
+        db_cost = connect.query_one(
+            cn, "SELECT SUM(cost_usd) FROM usage_counted WHERE source = 'billing'")[0]
         # Chi cong tien Gateway cua nhung khoa KHONG co dong hoa don tuong ung.
         # Cung cong thuc voi audit_db.py - khoa co ca hai thi view lay hoa don,
-        # cong ca hai la dem hai lan.
+        # cong ca hai la dem hai lan. Doc `usage_counted` (migration 017): hoa don da bi
+        # Gateway thay thi view khong tinh, nen ve nay cung khong duoc tinh.
         gw_cost = connect.query_one(cn, """
-            SELECT COALESCE(SUM(g.cost_usd), 0) FROM fact_usage_daily g
+            SELECT COALESCE(SUM(g.cost_usd), 0) FROM usage_counted g
              WHERE g.source = 'gateway'
-               AND NOT EXISTS (SELECT 1 FROM fact_usage_daily b
+               AND NOT EXISTS (SELECT 1 FROM usage_counted b
                                 WHERE b.source = 'billing' AND b.day = g.day
                                   AND b.agent_id = g.agent_id
                                   AND b.model_id = g.model_id)""")[0]

@@ -561,6 +561,12 @@ nên bộ nạp mở **hai kết nối** và ánh xạ ở tầng Python.
 Hai cột ưu tiên **ngược nhau**, và đó là cố ý. Ngày hoá đơn về, nó thay thế số ước tính của
 Gateway.
 
+**Đổi 24/12/2026 (migration 017): có Gateway thì lấy Gateway, nguồn khác chỉ bù chỗ thiếu.**
+Bảng `ref_gateway_takeover` ghi mốc của từng agent. Từ mốc đó cả token lẫn tiền lấy từ
+Gateway, hoá đơn không được tính nữa; trước mốc thì ngược lại. Agent chưa có dòng trong bảng
+vẫn theo thứ tự ở trên. **Nối thêm một agent đang có hoá đơn vào Gateway thì phải thêm một
+dòng vào bảng này**, nếu không số sẽ bị đếm đôi.
+
 ### Năm quy tắc bộ nạp phải giữ
 
 ```
