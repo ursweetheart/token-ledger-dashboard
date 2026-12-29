@@ -246,6 +246,19 @@ def ensure_worker():
         print('Worker already running on 127.0.0.1:8766')
 
 
+def web_check_host(bind):
+    """Địa chỉ để tự kiểm tra web, theo cùng WEB_BIND mà docker-compose.yml dùng để mở cổng.
+
+    Máy chủ đặt WEB_BIND=192.168.20.111 nên cổng không mở trên 127.0.0.1: kiểm tra qua loopback
+    luôn hỏng dù web vẫn chạy (gặp sau lần khởi động lại 20/12/2026). Không đặt, hoặc mở mọi
+    địa chỉ (0.0.0.0, ::), thì loopback vẫn tới được.
+    """
+    bind = bind.strip().strip('[]')
+    if bind in ('', '0.0.0.0', '::'):
+        return '127.0.0.1'
+    return '[' + bind + ']' if ':' in bind else bind
+
+
 def start():
     ensure_worker()
     run(compose_args() + ['--profile','gateway','--profile','refresh','up','-d','--build',
@@ -253,8 +266,8 @@ def start():
     run(compose_args() + ['--profile','gateway','run','--rm','gateway-readonly-init'])
     run(compose_args() + ['--profile','gateway','--profile','refresh','up','-d','--build','ledger-refresh'])
     run(compose_args() + ['restart','web'])
-    env = read_env()
-    base = 'http://127.0.0.1:' + env.get('WEB_PORT','8080')
+    env = {**read_env(), **{k: v for k, v in os.environ.items() if k in ('WEB_BIND', 'WEB_PORT')}}
+    base = 'http://' + web_check_host(env.get('WEB_BIND', '')) + ':' + env.get('WEB_PORT', '8080')
     for path, credential in [('/api/usage','DASHBOARD_KEY'),('/api/gateway-connections','CONNECTION_ADMIN_KEY')]:
         for attempt in range(30):
             try:
