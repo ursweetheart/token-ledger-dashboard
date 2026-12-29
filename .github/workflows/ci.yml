@@ -231,7 +231,9 @@ jobs:
       # Moc do 20/09/2026 (lan 2): 96 -> 98, khoa lai hanh vi ba nut cua tab
       # Setting sau khi bo phuong an mot nut doi nghia theo trang thai.
       # The branch adds three agent-scope checks on top of main's 98.
-      EXPECTED_JS: "122"
+      # Moc do 24/12/2026: 122 -> 126, agent chi co hoa don (co token, khong co so luot)
+      # khong con bi hien la "chua dung".
+      EXPECTED_JS: "126"
     steps:
       - uses: actions/checkout@v4
 
@@ -330,7 +332,9 @@ jobs:
       # mu), test_dashboard_launcher 6 -> 7 (quota-watch co chung chi cua worker).
       # CHUA TINH tests/test_merge_billing_discount.py (3 phep, chua commit luc do):
       # commit tep do thi cong them 3 TRONG CUNG commit.
-      EXPECTED_PY: "258"
+      # Moc do 29/12/2026: 253 -> 255, them 2 phep kiem dia chi tu kiem tra web theo WEB_BIND.
+      # Gop main vao Tuan-develop: 253 + 5 + 2 = 260.
+      EXPECTED_PY: "260"
       # Kết xuất phép kiểm có tiếng Việt có dấu. Thiếu biến này thì ở một số
       # môi trường tiến trình chết giữa chừng khi in ra bảng mã không đỡ nổi.
       PYTHONIOENCODING: utf-8

@@ -102,6 +102,9 @@ MONEY_COLS = [
     ("discount_other_usd", "Other savings ($)"),             # credit / khuyen mai
     ("cost_invoiced_usd", "Subtotal ($)"),            # so Gimasys thu tien
 ]
+# Google doi tieu de cot tu ban export 24/12/2026. Chi doi TEN: gia tri cac ngay cu
+# trung khop ban 04/11.
+RENAMED_COLS = {"Usage cost ($)": "Cost ($)"}
 OUT_COLS = ["day", "project", "service", "sku_id", "sku_name", "kind", "quantity"] \
     + [name for name, _ in MONEY_COLS]
 
@@ -230,6 +233,7 @@ def read_file(f: Path, project: str) -> list[dict]:
     records = []
     with open(f, encoding="utf-8-sig", newline="") as h:
         reader = csv.DictReader(h)
+        reader.fieldnames = [RENAMED_COLS.get(c, c) for c in reader.fieldnames or []]
         missing = [c for _, c in MONEY_COLS if c not in (reader.fieldnames or [])]
         if missing:
             fail(f"File is missing columns: {f.name}",

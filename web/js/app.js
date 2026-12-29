@@ -488,7 +488,7 @@ function applyRealAccountUsage(rows){
     u.req=t.r; u.ti=t.ti; u.to=t.to; u.last=t.day||u.last;
     u.byAgent[u.a]={req:t.r, ti:t.ti, to:t.to};
   });
-  USER_ACCOUNTS.forEach(function(u){ u.active=num(u.req)>0; });
+  USER_ACCOUNTS.forEach(function(u){ u.active=inUse({r:u.req,tokens:num(u.ti)+num(u.to)}); });
   // quotaPct để 0: trước đây nó là 12+(hash%80), tức thẻ trạng thái "Cảnh báo"
   // bật lên theo hàm băm. Không nguồn nào có khái niệm hạn mức theo người, nên
   // để 0 và không ai bị gắn cảnh báo sai.
@@ -562,7 +562,7 @@ function applyAccountAllocation(rows){
     });
   });
   USER_ACCOUNTS.forEach(function(u){
-    u.active=num(u.req)>0;
+    u.active=inUse({r:u.req,tokens:num(u.ti)+num(u.to)});
     if(u.active){
       var h=stableHash("last:"+u.user);
       u.last=state&&state.range?state.range.end:"";
@@ -1305,6 +1305,32 @@ function aggregate(rows){
   a.lat99 = a.lat99Available ? a.lat99W/a.lat99R : 0;
   return a;
 }
+/* CÓ DÙNG trong kỳ = có lượt gọi HOẶC có token. Hoá đơn Google không ghi số lượt, nên agent
+   chưa qua Gateway có token và tiền mà r = 0. Hỏi riêng `r>0` là gọi chúng "chưa dùng". */
+function inUse(g){ return num(g.r)>0||num(g.tokens)>0; }
+/* Số lượt để hiện. Có dùng mà r = 0 nghĩa là KHÔNG ĐO ĐƯỢC: gạch ngang, không phải số 0. */
+function reqText(g, format){
+  if(inUse(g)&&!(num(g.r)>0))
+    return "<span class='metric-na' title='Hoá đơn Google không ghi số lượt gọi'>—</span>";
+  return (format||fmt)(g.r);
+}
+/* Chi phí của những ngày agent CÓ đo số lượt, để chia cho số lượt. Lấy cả ngày chỉ có hoá đơn
+   thì tử số có phần mà mẫu số không đếm. Theo KHOẢNG ngày chứ không từng ngày, và lùi
+   đầu khoảng một ngày: hoá đơn ghi sớm hơn một ngày so với số lượt. */
+function costWithCalls(rows){
+  var span={};
+  rows.forEach(function(r){
+    if(!(num(r.r)>0)) return;
+    var s=span[r.a]=span[r.a]||{from:r.day,to:r.day};
+    if(r.day<s.from) s.from=r.day;
+    if(r.day>s.to) s.to=r.day;
+  });
+  Object.keys(span).forEach(function(a){ span[a].from=toISO(addDays(parseISO(span[a].from),-1)); });
+  return rows.reduce(function(sum,r){
+    var s=span[r.a];
+    return s&&r.day>=s.from&&r.day<=s.to ? sum+cost(r) : sum;
+  },0);
+}
 function groupAgg(rows, keyFn){
   var map={}, order=[];
   rows.forEach(function(row){
@@ -1411,11 +1437,11 @@ var AGENT_COST_OUTLIER_RATIO = 1.30;
 var AGENT_COST_SAMPLE_MIN = 3;
 
 /* `averageAgentCost = tổng chi phí agent hoạt động / số agent hoạt động`
-   (design.md §7). "Hoạt động" = CÓ CẢ chi phí lẫn request trong kỳ; agent có
+   (design.md §7). "Hoạt động" = CÓ CẢ chi phí lẫn sử dụng (inUse) trong kỳ; agent có
    request mà chưa quy được tiền không được kéo mẫu số xuống. */
 function agentCostOutliers(rows){
   var groups = groupAgg(rows, function(r){ return r.a; })
-    .filter(function(g){ return g.cost > 0 && g.r > 0; });
+    .filter(function(g){ return g.cost > 0 && inUse(g); });
   var total = groups.reduce(function(s,g){ return s + g.cost; }, 0);
   var avg = groups.length ? total / groups.length : 0;
   var flagged = groups
@@ -1560,7 +1586,7 @@ function inactivityInsight(activeCount, createdCount){
   if(createdCount<=0) return insight("agent-inactivity","unavailable");
   var idle=Math.max(0,createdCount-activeCount), share=pct(idle,createdCount);
   var severity=share>=50?"critical":idle>0?"warning":"normal";
-  return insight("agent-inactivity",severity,activeCount+"/"+createdCount+" agent có request; "+idle+" agent chưa hoạt động.","",idle?"Rà soát owner, nhu cầu sử dụng hoặc ngừng agent không cần thiết.":"",share);
+  return insight("agent-inactivity",severity,activeCount+"/"+createdCount+" agent có sử dụng; "+idle+" agent chưa hoạt động.","",idle?"Rà soát owner, nhu cầu sử dụng hoặc ngừng agent không cần thiết.":"",share);
 }
 function agentActivityInsight(){
   var end=maxDataDate(), start=addDays(end,-(INSIGHT_THRESHOLDS.inactivityDays-1));
@@ -1568,9 +1594,9 @@ function agentActivityInsight(){
   state.dayOrder.forEach(function(d){var day=parseISO(d);if(day>=start&&day<=end)recent=recent.concat(state.days[d]||[]);});
   recent=applyFilters(recent);
   var created=distinct(applyFilters(allDayRows()).map(function(r){return r.a;}).filter(Boolean));
-  var active=distinct(recent.filter(function(r){return r.r>0;}).map(function(r){return r.a;}));
+  var active=groupAgg(recent,function(r){return r.a;}).filter(inUse);
   var result=inactivityInsight(active.length,created.length);
-  if(result.severity!=="unavailable") result.evidence=active.length+"/"+created.length+" agent có request trong "+INSIGHT_THRESHOLDS.inactivityDays+" ngày; "+Math.max(0,created.length-active.length)+" agent chưa hoạt động.";
+  if(result.severity!=="unavailable") result.evidence=active.length+"/"+created.length+" agent có sử dụng trong "+INSIGHT_THRESHOLDS.inactivityDays+" ngày; "+Math.max(0,created.length-active.length)+" agent chưa hoạt động.";
   return result;
 }
 function renderCardInsight(valueId, candidates){
@@ -1847,17 +1873,18 @@ function mkLine(id, labels, datasets, isMoney){
 function renderOverview(rows){
   var A=aggregate(rows), prevRows=previousPeriodRows(), prevA=aggregate(prevRows);
   var byAgent=groupAgg(rows,function(r){return r.a;});
-  var active=byAgent.filter(function(g){return g.r>0;});
-  var prevActive=groupAgg(prevRows,function(r){return r.a;}).filter(function(g){return g.r>0;});
+  var active=byAgent.filter(inUse);
+  var noCalls=active.filter(function(g){return !(g.r>0);}).length;   // chỉ có hoá đơn
+  var prevActive=groupAgg(prevRows,function(r){return r.a;}).filter(inUse);
   var created=allAgents().length;
-  var byUnit=groupAgg(rows.filter(function(r){return r.d&&r.d!=="—";}),function(r){return r.d;}).filter(function(g){return g.r>0;});
+  var byUnit=groupAgg(rows.filter(function(r){return r.d&&r.d!=="—";}),function(r){return r.d;}).filter(inUse);
   // Không có kỳ gốc: số theo tài khoản chỉ có cho kỳ đang chọn (xem `users` bên dưới).
   var deptCount=activeDeptCount(rows);
   var accounts=filterAccounts(), activeUsers=accounts.filter(function(u){return u.active&&!u.disabled;}).length;
   var inactiveUsers=accounts.length-activeUsers;
   var costPerUser=activeUsers?A.cost/activeUsers:0;
   var topAgent=active.slice().sort(function(a,b){return b.cost-a.cost;})[0];
-  var topRequest=active.slice().sort(function(a,b){return b.r-a.r;})[0];
+  var topRequest=active.filter(function(g){return g.r>0;}).sort(function(a,b){return b.r-a.r;})[0];
   var topUnit=byUnit.slice().sort(function(a,b){return b.cost-a.cost;})[0];
   var topError=active.slice().sort(function(a,b){return b.er-a.er;})[0];
 
@@ -1895,8 +1922,8 @@ function renderOverview(rows){
   renderKpiCard(kpiView({
     id:"agents", valueId:"m-ov-agents", deltaId:"d-ov-agents", insightId:"i-ov-agents",
     value:active.length, display:active.length+"/"+created, unit:"agent", formatter:fmt,
-    definition:"= agent có ≥1 request ÷ tổng agent đã tạo.",
-    components:[{label:"Có request",value:fmt(active.length)},{label:"Đã tạo",value:fmt(created)}],
+    definition:"= agent có lượt gọi hoặc token ÷ tổng agent đã tạo.",
+    components:[{label:"Có sử dụng",value:fmt(active.length)},{label:"Đã tạo",value:fmt(created)}],
     comparison:{basis:"KT", current:active.length, baseline:deltaBaseline(prevActive.length)},
     status:kpiStatus("agent-inactivity",{created:created,active:active.length}),
     driver:idleAgents+" agent chưa hoạt động trong kỳ.", freshness:freshness
@@ -1905,7 +1932,7 @@ function renderOverview(rows){
   renderKpiCard(kpiView({
     id:"units", valueId:"m-ov-units", deltaId:"d-ov-units", insightId:"i-ov-units",
     value:deptCount, display:fmtCompactNum(deptCount), unit:"phòng ban", formatter:fmt,
-    definition:"= số lượng phòng ban có phát sinh request.",
+    definition:"= số lượng phòng ban có phát sinh sử dụng.",
     comparison:{basis:"KT", current:deptCount, baseline:deltaBaseline(null)},
     status:"none",
     driver:topUnit?esc(topUnit.key)+" dẫn đầu, chiếm "+pct(topUnit.cost,A.cost).toFixed(0)+"% mức sử dụng."
@@ -1916,7 +1943,7 @@ function renderOverview(rows){
   renderKpiCard(kpiView({
     id:"users", valueId:"m-ov-users", deltaId:"d-ov-users", insightId:"i-ov-users",
     value:activeUsers, display:fmtCompactNum(activeUsers), unit:"user", formatter:fmt,
-    definition:"= tài khoản có ≥1 request trong kỳ.",
+    definition:"= tài khoản có lượt gọi hoặc token trong kỳ.",
     components:[{label:"Hoạt động",value:fmt(activeUsers)},{label:"Không hoạt động",value:fmt(inactiveUsers)}],
     comparison:{basis:"KT", current:activeUsers, baseline:deltaBaseline(null)},
     status:kpiStatus("adoption",{activeUsers:activeUsers, provisioned:provisioned}),
@@ -1932,6 +1959,7 @@ function renderOverview(rows){
     comparison:{basis:"KT", current:A.r, baseline:deltaBaseline(prevA.r)},
     status:"none",
     driver:topRequest?esc(topRequest.key)+" chiếm "+pct(topRequest.r,A.r).toFixed(0)+"% request."
+                       +(noCalls?" "+noCalls+" agent chưa có số lượt gọi.":"")
                      :"Chưa có request trong kỳ.",
     freshness:freshness
   }));
@@ -2120,7 +2148,7 @@ function activeDeptCount(rows){
   var names={};
   groupAgg(rows,function(r){return r.a;}).forEach(function(g){
     overviewDeptRows(g.key,rows.filter(function(r){return r.a===g.key;})).forEach(function(d){
-      if(d.r>0&&!d.laChuaQuyDuoc&&d.key!=="—") names[d.key]=true;
+      if(inUse(d)&&!d.laChuaQuyDuoc&&d.key!=="—") names[d.key]=true;
     });
   });
   return Object.keys(names).length;
@@ -2144,11 +2172,11 @@ function renderOverviewDetail(rows,active){
     totals.costEst+=num(g.costEst); totals.costRowsInv+=num(g.costRowsInv);
     totals.costEstNoBilling+=num(g.costEstNoBilling);
     totals.costEstLate+=num(g.costEstLate);
-    var usingDepts=byDept.filter(function(d){return d.r>0;}).length;
+    var usingDepts=byDept.filter(inUse).length;
     var agentCell="<td class='detail-agent-cell' rowspan='"+byDept.length+"'>"+
       "<span class='detail-agent-name'>"+esc(g.key)+"</span>"+
       "<span class='detail-agent-sub'>"+fmt(usingDepts)+"/"+fmt(byDept.length)+" phòng ban đang dùng</span>"+
-      "<span class='detail-agent-sub'>"+fmtCompactNum(g.r)+" request · "+moneyCompact(g.cost)+"</span></td>";
+      "<span class='detail-agent-sub'>"+(g.r>0?fmtCompactNum(g.r)+" request":"chưa có số lượt gọi")+" · "+moneyCompact(g.cost)+"</span></td>";
     byDept.forEach(function(d,i){
       // Phòng ban đã được cấp quyền nhưng chưa gọi request nào: vẫn giữ đúng
       // một dòng theo yêu cầu, chỉ làm mờ để không lấn át các dòng có số liệu.
@@ -2159,7 +2187,7 @@ function renderOverviewDetail(rows,active){
         "<td><span class='detail-dept-name'>"+esc(d.key)+"</span>"+
           (idle?"<span class='detail-idle-tag'>chưa phát sinh</span>":"")+"</td>"+
         "<td class='num'>"+fmt(d.u)+"</td>"+
-        "<td class='num' title='"+esc(fmt(d.r)+" request")+"'>"+fmtCompactNum(d.r)+"</td>"+
+        "<td class='num' title='"+esc(d.r>0?fmt(d.r)+" request":"")+"'>"+reqText(d,fmtCompactNum)+"</td>"+
         "<td class='num' title='"+esc(fmtTokFull(d.tokens))+"'>"+fmtCompactNum(d.tokens)+"</td>"+
         "<td class='num cost' title='"+esc(
             (d.tienChiaTheoRequest
@@ -2609,7 +2637,7 @@ function deptRowHtml(row, usageIndex, light){
     var u=row.account, tokens=num(u.ti)+num(u.to), c=accountCost(u);
     html+="<td class='num'>"+(u.a&&u.a!=="—"?1:0)+"</td>"+
       adoptionCell(u.active&&!u.disabled?1:0,1)+
-      "<td class='num'>"+fmt(u.req)+"</td>"+
+      "<td class='num'>"+reqText({r:u.req,tokens:tokens})+"</td>"+
       "<td class='num' title='"+esc(fmtTokFull(tokens))+"'>"+fmtCompactNum(tokens)+"</td>"+
       "<td class='num cost' title='"+esc(usdReference(c))+"'>"+moneyCompact(c)+"</td>"+
       naCell()+deptQuotaCell(u)+"</tr>";
@@ -2636,7 +2664,7 @@ function deptRowHtml(row, usageIndex, light){
   var prov=(row.tier==="direct"||row.ownAccountsOnly)?eligible.length:provisionedOf(row.unit.id);
   html+="<td class='num'>"+fmt(m.agents)+"</td>"+
     adoptionCell(activeCount,prov,outsideCount)+
-    "<td class='num'>"+fmt(g.r)+"</td>"+
+    "<td class='num'>"+reqText(g)+"</td>"+
     "<td class='num' title='"+esc(fmtTokFull(g.tokens))+"'>"+fmtCompactNum(g.tokens)+"</td>"+
     deptCostCell(m, g)+
     "<td class='num"+(g.er>2?" text-red":"")+"'>"+(g.codeAvailable?num(g.er).toFixed(1)+"%":"—")+"</td>"+
@@ -2764,7 +2792,7 @@ function chartsDepartments(rows){
   var units=Object.keys(byUnitId).map(function(id){
     var g=byUnitId[id];
     return {unit:g.unit, agg:aggregate(g.rows)};
-  }).filter(function(g){return g.agg.r>0;}).sort(function(a,b){return b.agg.cost-a.agg.cost;});
+  }).filter(function(g){return inUse(g.agg);}).sort(function(a,b){return b.agg.cost-a.agg.cost;});
 
   var costGroups=units.filter(function(g){return g.agg.cost>0;}), costLabels=[], costValues=[];
   costGroups.slice(0,5).forEach(function(g){ costLabels.push(g.unit.name); costValues.push(+g.agg.cost.toFixed(2)); });
@@ -2870,7 +2898,7 @@ function agentModelListHtml(models){
 }
 function renderAgents(rows){
   var byAgent = groupAgg(rows, function(r){return r.a;});
-  var active = byAgent.filter(function(g){return g.r>0;});
+  var active = byAgent.filter(inUse);
   var A = aggregate(rows);
   // Đơn vị đã nằm trong ngoặc ở tên thẻ nên giá trị chỉ còn con số, số lớn viết
   // nghìn/triệu bằng chữ — cùng quy ước với các tab khác.
@@ -2883,11 +2911,11 @@ function renderAgents(rows){
   set("ag-top", top.map(function(g,i){ return "<tr><td class='rank'>"+(i+1)+"</td><td>"+esc(g.key)+"</td><td class='num' title='"+esc(fmtTokFull(g.tokens))+"'>"+fmtTok(g.tokens)+"</td></tr>"; }).join("") || emptyRow(3));
   byAgent.sort(function(a,b){return b.cost-a.cost;});
   set("ag-tbody", byAgent.map(function(g){
-    var idle = g.r===0;
+    var idle = !inUse(g);
     var model = agentModelListHtml(g.models);
     var dept = g.depts[0]||"—";
     return "<tr><td"+(idle?" class='subtle'":"")+">"+esc(g.key)+"</td><td class='subtle'>"+esc(dept)+"</td><td class='agent-model-cell"+(idle?" subtle":"")+"'>"+model+"</td>"+
-      "<td class='num"+(idle?" subtle":"")+"'>"+(idle?"0":fmt(g.u))+"</td><td class='num"+(idle?" subtle":"")+"'>"+fmt(g.r)+"</td>"+
+      "<td class='num"+(idle?" subtle":"")+"'>"+(idle?"0":fmt(g.u))+"</td><td class='num"+(idle?" subtle":"")+"'>"+reqText(g)+"</td>"+
       "<td class='num"+(idle?" subtle":"")+"' title='"+esc(fmtTokFull(g.tokens))+"'>"+(idle?"0":fmtTok(g.tokens))+"</td><td class='num"+(g.er>2?" text-red":(idle?" subtle":""))+"'>"+(idle||!g.codeAvailable?"—":fmtDecimal(g.er,1)+"%")+"</td>"+
       "<td class='num"+(idle?" subtle":"")+"'>"+(idle||!g.latAvailable?"—":fmtDecimal(g.lat,1)+"s")+"</td>"+
       "<td>"+(idle?"<span class='badge badge-inactive'>Chưa dùng</span>":"<span class='badge badge-active'>Đang chạy</span>")+"</td></tr>";
@@ -3280,12 +3308,18 @@ function renderMatrixTree(rows, agents){
   var colTotals=agents.map(function(_,i){
     return rows.reduce(function(s,r){ return s+(r.depth===1?r.values[i]:0); },0);
   });
-  var idleAgents=agents.filter(function(_,i){ return !colTotals[i]; });
+  // Cột rỗng mà agent CÓ dùng thì nói đúng lý do: hoá đơn không ghi số lượt, hoặc có lượt
+  // nhưng không quy được về tài khoản nào. Chỉ còn lại mới là "không dùng".
+  var whyEmpty={};
+  groupAgg(matrixLastRows||[],function(r){return r.a;}).filter(inUse).forEach(function(g){
+    whyEmpty[g.key]=g.r>0?"chưa quy được về phòng ban":"chưa có số lượt gọi";
+  });
+  var idleAgents=agents.filter(function(a,i){ return !colTotals[i]&&!whyEmpty[a]; });
 
   var html="<thead><tr><th class='mx-th-name'>Phòng ban / Đơn vị</th>";
   agents.forEach(function(a,i){
     html+="<th class='num mx-th-agent"+(colTotals[i]?"":" mx-col-idle")+"'>"+esc(a)+
-      (colTotals[i]?"":"<span class='mx-idle-tag'>không dùng trong kỳ</span>")+"</th>";
+      (colTotals[i]?"":"<span class='mx-idle-tag'>"+(whyEmpty[a]||"không dùng trong kỳ")+"</span>")+"</th>";
   });
   html+="<th class='num mx-th-total'>Tổng</th></tr></thead><tbody>";
 
@@ -3388,7 +3422,7 @@ function renderMatrixNote(rows, scopeRows, idleAgents){
   var allocated=" · <span title='"+esc(accountDataHint())+"'>ⓘ "+accountDataLabel()+"</span>";
   // Nêu tên project cột rỗng, để không ai phải đoán cột trắng là lỗi hay là không dùng.
   if(idleAgents&&idleAgents.length) allocated=" · <span class='mx-warn'>"+
-    idleAgents.length+" project không phát sinh request trong kỳ: "+
+    idleAgents.length+" project không dùng trong kỳ: "+
     esc(idleAgents.join(", "))+"</span>"+allocated;
   var note;
   if(matrixSearching()){
@@ -3473,7 +3507,7 @@ function providerModelIndex(rows){
 function pmNumCells(g, priceHtml){
   var idle=!g || (g.r<=0 && g.tokens<=0);
   return "<td class='num'>"+(g?fmt(g.agents.length):"0")+"</td>"+
-    "<td class='num'>"+(g?fmt(g.r):"0")+"</td>"+
+    "<td class='num'>"+(g?reqText(g):"0")+"</td>"+
     "<td class='num' title='"+esc(g?fmtTokFull(g.ti):"0 token")+"'>"+(g?fmtCompactNum(g.ti):"0")+"</td>"+
     "<td class='num' title='"+esc(g?fmtTokFull(g.to):"0 token")+"'>"+(g?fmtCompactNum(g.to):"0")+"</td>"+
     "<td class='num cost' title='"+esc(g?usdReference(g.cost):"")+"'>"+moneyCompact(g?g.cost:0)+"</td>"+
@@ -3886,7 +3920,7 @@ function chartsUsers(rows){
       ["#10b981","#f59e0b"]);
     set("nt-us-adopt-all","Kỳ "+kyLabel+" · mẫu số là "+fmt(accounts.length)+" tài khoản đã cấp"+
       (state.filters.dept?" trong phạm vi đang lọc":"")+
-      "; đang dùng = có ≥1 request trong kỳ và tài khoản chưa bị khoá.");
+      "; đang dùng = có lượt gọi hoặc token trong kỳ và tài khoản chưa bị khoá.");
   }
 }
 
@@ -3903,7 +3937,7 @@ function renderCost(rows){
   var byAgent = groupAgg(rows, function(r){return r.a;}).filter(function(g){return g.cost>0;}).sort(function(a,b){return b.cost-a.cost;});
   var top2 = byAgent.slice(0,2).reduce(function(s,g){return s+g.cost;},0);
   set("m-co-conc", pct(top2,A.cost).toFixed(0)+"%");
-  var perK = A.r? A.cost/(A.r/1000):0;
+  var perK = A.r? costWithCalls(rows)/(A.r/1000):0;
   setWithTitle("m-co-perk", usageCompact(perK), money(perK)+" / 1.000 lượt gọi · "+usdReference(perK));
   var prevA=shiftedAgg(-rangeLenDays()), sameA=shiftedAgg(-365);
   renderDelta("d-co-total", A.cost, prevA.cost, sameA.cost, false, moneyCompact);
@@ -3929,7 +3963,7 @@ function renderCostTable(rows){
      nên đối chiếu được thẳng với giá niêm yết. Chia theo lượt gọi thì mỗi agent có độ dài
      prompt khác nhau, con số không so ngang được giữa các agent. */
   set("co-tbody", groups.map(function(g){
-    return "<tr><td>"+esc(g.key)+"</td><td class='num' title='"+esc(fmtTokFull(g.tokens))+"'>"+fmtTok(g.tokens)+"</td><td class='num'>"+fmt(g.r)+"</td>"+(g.tokens?moneyCell(g.cost/(g.tokens/1e6),"num",{costEst:num(g.costEst)/(g.tokens/1e6),costRowsInv:g.costRowsInv}):"<td class='num'>—</td>")+moneyCell(g.cost,null,g)+"<td><div class='progress-bar'><div class='progress-fill' style='width:"+pct(g.cost,total).toFixed(0)+"%'></div><span class='progress-text'>"+pct(g.cost,total).toFixed(0)+"%</span></div></td></tr>";
+    return "<tr><td>"+esc(g.key)+"</td><td class='num' title='"+esc(fmtTokFull(g.tokens))+"'>"+fmtTok(g.tokens)+"</td><td class='num'>"+reqText(g)+"</td>"+(g.tokens?moneyCell(g.cost/(g.tokens/1e6),"num",{costEst:num(g.costEst)/(g.tokens/1e6),costRowsInv:g.costRowsInv}):"<td class='num'>—</td>")+moneyCell(g.cost,null,g)+"<td><div class='progress-bar'><div class='progress-fill' style='width:"+pct(g.cost,total).toFixed(0)+"%'></div><span class='progress-text'>"+pct(g.cost,total).toFixed(0)+"%</span></div></td></tr>";
   }).join("") || emptyRow(6));
 }
 /* ─── Chi phí theo thời gian, tách theo phòng ban ───

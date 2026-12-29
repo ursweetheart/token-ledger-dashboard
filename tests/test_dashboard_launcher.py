@@ -61,6 +61,33 @@ class LauncherTests(unittest.TestCase):
         postgres = next(i for i, step in enumerate(steps) if step.endswith('up -d --wait postgres'))
         self.assertLess(postgres, steps.index('worker_ready'))
 
+    def test_web_check_host_follows_web_bind(self):
+        for bind, host in [('', '127.0.0.1'), ('0.0.0.0', '127.0.0.1'), ('::', '127.0.0.1'),
+                           ('192.168.20.111', '192.168.20.111'), ('::1', '[::1]'), ('[::1]', '[::1]')]:
+            self.assertEqual(launcher.web_check_host(bind), host, bind)
+
+    def test_start_checks_the_address_web_is_bound_to(self):
+        # The server sets WEB_BIND to its LAN IP, so a loopback check failed although web was up.
+        urls = []
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            (state/'worker-env.json').write_text(json.dumps({'CONNECTION_REPO_ROOT': str(launcher.ROOT)}), encoding='utf-8')
+            env = {'DASHBOARD_KEY': 'd', 'CONNECTION_ADMIN_KEY': 'a', 'WEB_BIND': '192.168.20.111', 'WEB_PORT': '18080'}
+            with patch.object(launcher, 'STATE', state), \
+                 patch.object(launcher, 'run'), \
+                 patch.object(launcher, 'worker_ready', return_value=True), \
+                 patch.object(launcher, 'read_env', return_value=env), \
+                 patch.dict(launcher.os.environ, {}, clear=False) as environ, \
+                 patch.object(launcher.urllib.request, 'urlopen') as opened:
+                environ.pop('WEB_BIND', None)
+                environ.pop('WEB_PORT', None)
+                opened.return_value.__enter__.return_value.status = 200
+                opened.side_effect = lambda req, timeout: urls.append(req.full_url) or opened.return_value
+                with contextlib.redirect_stdout(io.StringIO()):
+                    launcher.start()
+        self.assertEqual(urls, ['http://192.168.20.111:18080/api/usage',
+                                'http://192.168.20.111:18080/api/gateway-connections'])
+
     def test_worker_command_starts_only_the_worker(self):
         # `worker` must not rebuild or recreate containers, and must not spawn a second worker.
         steps = []

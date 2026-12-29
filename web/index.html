@@ -604,21 +604,21 @@
     <div class="metric-card">
       <div class="metric-label">AI Agent (đang chạy / đã tạo)</div>
       <div class="metric-value" id="m-ov-agents">—</div>
-      <div class="metric-def"><b>= agent có ≥1 request ÷ tổng agent đã tạo.</b></div>
+      <div class="metric-def"><b>= agent có lượt gọi hoặc token ÷ tổng agent đã tạo.</b></div>
       <div class="delta-badge" id="d-ov-agents"></div>
       <div class="overview-kpi-insight" id="i-ov-agents">—</div>
     </div>
     <div class="metric-card">
       <div class="metric-label">Số lượng phòng ban</div>
       <div class="metric-value" id="m-ov-units">—</div>
-      <div class="metric-def"><b>= số lượng phòng ban có phát sinh request.</b></div>
+      <div class="metric-def"><b>= số lượng phòng ban có phát sinh sử dụng.</b></div>
       <div class="delta-badge" id="d-ov-units"></div>
       <div class="overview-kpi-insight" id="i-ov-units">—</div>
     </div>
     <div class="metric-card">
       <div class="metric-label">User hoạt động</div>
       <div class="metric-value" id="m-ov-users">—</div>
-      <div class="metric-def"><b>= tài khoản có ≥1 request trong kỳ.</b></div>
+      <div class="metric-def"><b>= tài khoản có lượt gọi hoặc token trong kỳ.</b></div>
       <div class="delta-badge" id="d-ov-users"></div>
       <div class="overview-kpi-insight" id="i-ov-users">—</div>
     </div>
@@ -766,7 +766,7 @@
     <div class="metric-card">
       <div class="metric-label">Số lượng phòng ban</div>
       <div class="metric-value" id="m-dep-count">—</div>
-      <div class="metric-def"><b>= số lượng phòng ban có phát sinh request.</b></div>
+      <div class="metric-def"><b>= số lượng phòng ban có phát sinh sử dụng.</b></div>
     </div>
     <div class="metric-card">
       <div class="metric-label">Số lượng user được cấp</div>
@@ -942,12 +942,12 @@
     <div class="metric-card">
       <div class="metric-label">AI Agent (đang chạy / đã tạo)</div>
       <div class="metric-value" id="m-ag-active">—</div>
-      <div class="metric-def"><b>= agent có ≥1 request</b> trong kỳ.</div>
+      <div class="metric-def"><b>= agent có lượt gọi hoặc token</b> trong kỳ.</div>
     </div>
     <div class="metric-card warn">
       <div class="metric-label">Agent không được sử dụng</div>
       <div class="metric-value" id="m-ag-idle">—</div>
-      <div class="metric-def"><b>= agent 0 request trong kỳ.</b> Cân nhắc gỡ hoặc truyền thông lại.</div>
+      <div class="metric-def"><b>= agent không có lượt gọi lẫn token trong kỳ.</b> Cân nhắc gỡ hoặc truyền thông lại.</div>
     </div>
     <div class="metric-card">
       <div class="metric-label">Tổng số lượng request</div>
@@ -1174,7 +1174,7 @@
     <div class="metric-card">
       <div class="metric-label">Chi phí / 1.000 lượt gọi (VNĐ)</div>
       <div class="metric-value" id="m-co-perk">—</div>
-      <div class="metric-def"><b>= tổng chi phí ÷ (tổng lượt gọi / 1.000).</b></div>
+      <div class="metric-def"><b>= chi phí những ngày có đo số lượt ÷ (tổng lượt gọi / 1.000).</b></div>
     </div>
     <div class="metric-card warn">
       <div class="metric-label">Mức độ tập trung chi phí (%)</div>
