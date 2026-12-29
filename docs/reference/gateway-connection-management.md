@@ -43,6 +43,31 @@ Worker đọc Compose trong root cố định, sinh override ngoài repo cho `li
 - Hướng dẫn host/Docker chỉ là mẫu. Áp dụng endpoint/key/model/X-User vào agent server, giữ network default cùng gateway và recreate container.
 - Test Gateway cần Virtual Key thật nhập transient và chấp nhận khả năng có phí. Worker không lưu key thử và không retry request billable. Kết quả pending chờ log/ledger tối đa 60 giây, sau đó inconclusive nếu thiếu bằng chứng. Gateway verified không tự chứng minh external agent đã triển khai.
 
+## Vertex
+
+Ô **Kiểu xác thực** có ba lựa chọn. Hồ sơ cũ là `API key`.
+
+| Kiểu | Đưa vào | Model |
+|---|---|---|
+| API key | key của provider | mọi provider trừ `vertex_ai/` |
+| Vertex express | key `AQ.…` | `gemini/…`; worker tự thêm `api_base` của Vertex |
+| Vertex service account | file JSON (tối đa 16 KB), project, location (mặc định `global`) | `vertex_ai/…` |
+
+- File key nằm ở `.local/connections/vertex-keys/KEY_MANAGED_….json`, được mount read-only vào `/app/vertex-keys` của hai instance. Không commit, không chép đi nơi khác.
+- **Đổi key:** tải file mới lên, xem lại, áp dụng. File cũ được giữ để rollback; xoá tay sau khi chắc không còn hồ sơ nào dùng, và thu hồi key cũ bên Google Cloud.
+- Trang mở bằng HTTP từ máy khác sẽ không gửi file key.
+- Service account chỉ cần `roles/aiplatform.user`.
+
+## Cập nhật danh sách model và giá
+
+Chạy một lần cho mỗi database của Gateway, với cùng cấu hình của worker:
+
+```
+python scripts/connection_worker.py schedule-price-reload --config <file cấu hình worker>
+```
+
+LiteLLM lưu lịch trong database và mọi instance tự nạp lại mỗi 24 giờ. Huỷ bằng `DELETE /schedule/model_cost_map_reload`.
+
 ## Drift và phục hồi
 
 File/YAML/môi trường hoặc DB registry thay đổi ngoài worker làm preview/apply conflict. Reconciliation có hai bước qua endpoint `POST /api/gateway-connections/{code}/reconcile`: trước lấy review_hash với expected_revision, sau gửi lại accept_hash. Review nêu baseline cũ, hashes quan sát và registry/draft. Acknowledge không cấp ownership cho route unmanaged; nếu cần takeover agent/route legacy phải dùng change migration riêng. Sau acknowledge vẫn phải preview desired UI settings trước apply, vì name/active từ CLI có thể khác bản nháp.

@@ -39,8 +39,11 @@ def main():
                 if path=='gateway-connections':
                     route.fulfill(json={'profiles':[profile] if profile else [],'legacy':[]}); return
                 if path=='gateway-connections/catalog':
-                    route.fulfill(json={'providers':['anthropic','gemini'],
+                    route.fulfill(json={'providers':['anthropic','gemini','vertex_ai'],
                                         'models':{'anthropic':['anthropic/claude-haiku-4-5'],'gemini':['gemini/test']}}); return
+                if path=='gateway-connections/secrets/vertex':
+                    route.fulfill(json={'secret_ref':'KEY_MANAGED_FILE','project_id':'my-project',
+                                        'client_email':'a@my-project.iam.gserviceaccount.com','private_key_id':'abcdef123'}); return
                 if path=='gateway-connections/secrets':
                     route.fulfill(json={'secret_ref':'KEY_MANAGED_ROTATED'}); return
                 if path.endswith('/preview'):
@@ -124,7 +127,7 @@ def main():
         assert saves()==2 and previews()[-1]['expected_revision']==2
         # 4.3: edit RPM without saving → the preview shows the NEW value, one revision later.
         form.locator('[name=rpm]').fill('20')
-        preview_now('RPM: 15 → 20')
+        preview_now('RPM: 2000 → 20')
         assert saves()==3 and previews()[-1]['expected_revision']==3 and profile['draft']['rpm']==20
         assert summary.inner_text().count('→')==1, summary.inner_text()  # only RPM differs
         # 4.8: every draft key is compared or deliberately ignored; a new form field fails here.
@@ -143,7 +146,7 @@ def main():
         form.locator('[name=name]').fill('Sẽ bị từ chối')  # vi-ok: UI text the check matches
         before=len(previews())
         preview_button.click()
-        page.get_by_text('Profile revision changed',exact=True).wait_for()
+        page.get_by_text('Hồ sơ vừa được sửa ở nơi khác',exact=False).wait_for()  # vi-ok: UI text the check matches
         assert len(previews())==before and apply_button.is_disabled()
         fail_save=False
         panel.get_by_role('button',name='Tải lại',exact=True).click()  # back to the saved draft  # vi-ok: UI text the check matches
@@ -156,6 +159,38 @@ def main():
         accept.click()
         page.get_by_text('Đã chấp nhận bản đã xem.',exact=False).wait_for()  # vi-ok: UI text the check matches
         assert accept.is_disabled()
+        # Vertex service account: other inputs, nothing kept from the previous type, file upload.
+        form.locator('[name=auth_type]').select_option('vertex_sa')
+        assert page.locator('#connection-provider-key').is_hidden() and page.locator('#connection-vertex-file').is_visible()
+        assert form.locator('[name=secret_ref]').input_value()=='' and form.locator('[name=upstream]').input_value()==''
+        assert set(options())=={'vertex_ai/*'}
+        page.locator('#connection-vertex-file').set_input_files(files=[{'name':'sa.json','mimeType':'application/json','buffer':b'{"type":"service_account"}'}])
+        page.get_by_text('a@my-project.iam.gserviceaccount.com',exact=False).wait_for()
+        assert form.locator('[name=vertex_project]').input_value()=='my-project'
+        form.locator('[name=alias]').fill('vertex-test'); form.locator('[name=upstream]').fill('vertex_ai/test')
+        preview_now('Kiểu xác thực: api_key → vertex_sa')  # vi-ok: UI text the check matches
+        assert page.get_by_text('a@my-project.iam.gserviceaccount.com',exact=False).is_visible()  # survives the save
+        assert profile['draft']['secret_ref']=='KEY_MANAGED_FILE' and profile['draft']['vertex_location']=='global'
+        assert set(profile['draft'])<=covered, set(profile['draft'])-covered
+        dropped=page.evaluate_handle("() => { const d = new DataTransfer(); d.items.add(new File(['{}'], 'sa.json')); return d; }")
+        uploads=lambda: sum(1 for c in captured if c['url'].endswith('/secrets/vertex'))
+        before=uploads()
+        with page.expect_response('**/secrets/vertex'):
+            page.locator('#connection-vertex-drop').dispatch_event('drop',{'dataTransfer':dropped})
+        assert uploads()==before+1
+        before=uploads()
+        page.locator('#connection-vertex-file').set_input_files(files=[{'name':'big.json','mimeType':'application/json','buffer':b'x'*16385}])
+        page.get_by_text('File key tối đa 16 KB.',exact=True).wait_for()  # vi-ok: UI text the check matches
+        page.evaluate("history.replaceState({},'', '?api=http://gateway.example&tab=connections')")
+        page.locator('#connection-vertex-file').set_input_files(files=[{'name':'sa.json','mimeType':'application/json','buffer':b'{}'}])
+        page.get_by_text('không gửi file key',exact=False).wait_for()  # vi-ok: UI text the check matches
+        assert uploads()==before
+        page.evaluate("history.replaceState({},'', '?api=http://127.0.0.1:8000&tab=connections')")
+        form.locator('[name=auth_type]').select_option('vertex_express')
+        assert page.locator('#connection-provider-key').is_visible() and page.locator('#connection-vertex-drop').is_hidden()
+        assert set(options())=={'gemini/*','gemini/test'}
+        form.locator('[name=auth_type]').select_option('api_key')
+        assert 'vertex_ai/*' not in options()
         # 4.9: the two credential fields ask the browser not to fill saved passwords.
         for selector in ('#connection-provider-key','#connection-test [name=virtual_key]'):
             assert page.locator(selector).get_attribute('autocomplete')=='new-password', selector

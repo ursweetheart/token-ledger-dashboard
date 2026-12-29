@@ -90,6 +90,52 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError): load_yaml('version: 1\nversion: 2')
 
 
+def vertex(auth, **extra):
+    provider = {'vertex_express': 'gemini', 'vertex_sa': 'vertex_ai'}[auth]
+    p = profile(); p['auth_type'] = auth
+    p['models'] = [{'alias': 'test', 'upstream': provider + '/test'}]
+    p.update(extra)
+    return p
+
+
+class VertexTests(unittest.TestCase):
+    ROUTES = {'model_list': [], 'router_settings': {'enable_tag_filtering': True}}
+
+    def params(self, p):
+        return render_routes(self.ROUTES, [validate_profile(p)], [])[0]['model_list'][0]['litellm_params']
+
+    def test_api_key_profile_unchanged(self):
+        p = profile()
+        self.assertEqual(validate_profile(p), validate_profile({**p, 'auth_type': 'api_key'}))
+        self.assertNotIn('auth_type', validate_profile(p))
+        self.assertNotIn('api_base', self.params(p))
+
+    def test_express_route_has_fixed_endpoint(self):
+        params = self.params(vertex('vertex_express'))
+        self.assertEqual(params['api_base'], 'https://aiplatform.googleapis.com/v1/publishers/google')
+        self.assertEqual(params['api_key'], 'os.environ/KEY_MANAGED_TEST')
+
+    def test_service_account_route_uses_file(self):
+        params = self.params(vertex('vertex_sa', vertex_project='my-project'))
+        self.assertNotIn('api_key', params)
+        self.assertEqual((params['vertex_project'], params['vertex_location']), ('my-project', 'global'))
+        self.assertEqual(params['vertex_credentials'], '/app/vertex-keys/KEY_MANAGED_TEST.json')
+
+    def test_rejections(self):
+        wrong = {'alias': 'test', 'upstream': 'gemini/test'}
+        cases = [vertex('vertex_sa', vertex_project='p', models=[wrong]),
+                 vertex('vertex_express', models=[{'alias': 'test', 'upstream': 'vertex_ai/test'}]),
+                 {**profile(), 'models': [{'alias': 'test', 'upstream': 'vertex_ai/test'}]},
+                 {**profile(), 'auth_type': 'other'},
+                 {**profile(), 'vertex_project': 'p'},
+                 {**profile(), 'api_base': 'https://example.com'},
+                 vertex('vertex_sa'),
+                 vertex('vertex_sa', vertex_project='p', vertex_location='evil.example/x')]
+        for case in cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError): validate_profile(case)
+
+
 def with_models(*pairs):
     p=profile(); p['models']=[{'alias':a,'upstream':u} for a,u in pairs]
     return p

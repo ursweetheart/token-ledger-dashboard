@@ -4087,6 +4087,9 @@ body.light-theme .connections-panel input[type=date] { color-scheme: light; }
 .connection-grid .connection-actions { grid-column: 1 / -1; margin: 0; }
 .connection-extra-model { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--connection-border); }
 #connection-extra-models { display: grid; gap: 16px; }
+.connection-grid [hidden] { display: none !important; }
+#connection-vertex-drop { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 2px dashed var(--connection-border); border-radius: 8px; cursor: pointer; }
+#connection-vertex-drop.is-over { border-style: solid; background: var(--connection-surface); }
 #connection-extra-models:empty, #connection-message:empty, #agent-health-message:empty { display: none; }
 /* Sticky: the message stays on screen next to whatever button was pressed, with no page jump. */
 #connection-message, #agent-health-message { position: sticky; top: 8px; z-index: 20; margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--connection-border); border-radius: 6px; background: var(--connection-surface); color: inherit; }

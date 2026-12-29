@@ -14,6 +14,13 @@ FIELDS = {'code', 'name', 'user_mode', 'reporting_start_date', 'active', 'secret
 CODE = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 REF = re.compile(r'[A-Z][A-Z0-9_]{1,95}\Z')
 MODEL_NAME = re.compile(r'[A-Za-z0-9_./:-]+\Z')
+# Absent `auth_type` means API key, so profiles stored before Vertex support stay unchanged.
+VERTEX_FIELDS = {'auth_type', 'vertex_project', 'vertex_location'}
+AUTH_PREFIX = {'vertex_express': 'gemini', 'vertex_sa': 'vertex_ai'}
+VERTEX_EXPRESS_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google'
+VERTEX_KEY_MOUNT = '/app/vertex-keys'
+# Both end up inside a Google URL: no dots or slashes.
+VERTEX_ID = re.compile(r'[a-z0-9-]{1,63}\Z')
 # `GET /api/gateway-connections/catalog` shares the shape of `GET /{code}`.
 RESERVED_CODES = {'catalog'}
 
@@ -123,9 +130,21 @@ def validate_budget(value):
 
 
 def validate_profile(value):
-    if not isinstance(value, dict) or set(value) - FIELDS or FIELDS - set(value):
+    if not isinstance(value, dict) or set(value) - FIELDS - VERTEX_FIELDS or FIELDS - set(value):
         raise ValueError('profile: missing or unknown fields')
     p = deepcopy(value)
+    auth = p.get('auth_type', 'api_key')
+    if auth not in ('api_key', *AUTH_PREFIX):
+        raise ValueError('auth_type: choose api_key, vertex_express or vertex_sa')
+    if auth == 'api_key':
+        p.pop('auth_type', None)
+    if auth == 'vertex_sa':
+        p['vertex_location'] = p.get('vertex_location') or 'global'
+        for field in ('vertex_project', 'vertex_location'):
+            if not isinstance(p.get(field), str) or not VERTEX_ID.fullmatch(p[field]):
+                raise ValueError(f'{field}: lowercase letters, digits and hyphens only')
+    elif 'vertex_project' in p or 'vertex_location' in p:
+        raise ValueError('vertex_project/vertex_location: only for vertex_sa')
     row = registry_row(p)
     parse_config(yaml.safe_dump({'version': 1, 'agents': [row]}))
     if p['code'] in RESERVED_CODES:
@@ -155,6 +174,10 @@ def validate_profile(value):
         provider, _, rest = model['upstream'].partition('/')
         if not provider or not rest or '*' in provider or ('*' in rest and rest != '*'):
             raise ValueError('models.upstream: use <provider>/<model> or <provider>/*')
+        if auth in AUTH_PREFIX and provider != AUTH_PREFIX[auth]:
+            raise ValueError(f'models.upstream: {auth} needs {AUTH_PREFIX[auth]}/ models')
+        if auth == 'api_key' and provider == 'vertex_ai':
+            raise ValueError('models.upstream: vertex_ai/ needs the vertex_sa authentication type')
         # How LiteLLM maps `*` between two different patterns is unmeasured on the pinned image.
         if ('*' in model['alias'] or rest == '*') and model['alias'] != model['upstream']:
             raise ValueError('models.alias: a provider wildcard alias must equal its upstream')
@@ -197,7 +220,14 @@ def render_routes(original, profiles, ownership):
             rid = route_id(p['code'], model['alias'])
             if rid in actual_ids and rid not in owned_ids:
                 raise Conflict('Managed route ID collides with unmanaged configuration')
-            params = {'model': model['upstream'], 'api_key': 'os.environ/' + p['secret_ref']}
+            if p.get('auth_type') == 'vertex_sa':
+                params = {'model': model['upstream'], 'vertex_project': p['vertex_project'],
+                          'vertex_location': p['vertex_location'],
+                          'vertex_credentials': f"{VERTEX_KEY_MOUNT}/{p['secret_ref']}.json"}
+            else:
+                params = {'model': model['upstream'], 'api_key': 'os.environ/' + p['secret_ref']}
+                if p.get('auth_type') == 'vertex_express':
+                    params['api_base'] = VERTEX_EXPRESS_BASE
             params.update({f: p[f] for f in ('rpm', 'tpm') if p[f] is not None})
             params['tags'] = [p['code']]
             unmanaged.append({'model_name': model['alias'], 'litellm_params': params,

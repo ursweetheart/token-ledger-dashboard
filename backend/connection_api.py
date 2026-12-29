@@ -119,6 +119,15 @@ def router(settings, session_user=None):
             store.audit(cur,'__secrets__',actor,'import-secret',result)
         return result
 
+    @api.post('/secrets/vertex')
+    def vertex_secret(body: dict, actor=Depends(authorize)):
+        if set(body) != {'value'}:
+            raise HTTPException(422,'Provide only the service account file content')
+        result = execute(lambda: rpc('vertex-secret',body))
+        with store.transaction() as cur:
+            store.audit(cur,'__secrets__',actor,'import-vertex-key',result)
+        return result
+
     @api.post('')
     def save(body: dict, actor=Depends(authorize)):
         return execute(lambda: store.save(body.get('profile'), body.get('expected_revision'), actor))

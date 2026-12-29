@@ -53,5 +53,51 @@ class RolloutStartupTests(unittest.TestCase):
             self.rollout(float('inf'))
 
 
+class VertexKeyRolloutTests(unittest.TestCase):
+    PREVIOUS = b'model_list: []\n'
+    CANDIDATE = (b"model_list:\n- model_name: m\n  litellm_params:\n"
+                 b"    vertex_credentials: /app/vertex-keys/KEY_MANAGED_AB.json\n")
+
+    def make_worker(self, folder, mounted_key):
+        root = Path(folder)
+        worker = Worker.__new__(Worker)
+        worker.state = root
+        worker.paths = {name: root / name for name in ('routes', 'override', 'environment')}
+        worker.paths['routes'].write_bytes(self.PREVIOUS)
+        (root / 'vertex-keys').mkdir()
+        (root / 'vertex-keys' / 'KEY_MANAGED_AB.json').write_bytes(b'{"stored": 1}')
+        worker.gateways = [SimpleNamespace(call=lambda path: ({}, {'data': []}))] * 2
+
+        def compose(*args):
+            if args[-1] == '/app/config.yaml':
+                return worker.paths['routes'].read_bytes()
+            return mounted_key if args[-1].startswith('/app/vertex-keys/') else b''
+
+        worker.compose = compose
+        worker.secrets = lambda: {}
+        worker.files = lambda: {}
+        worker.baseline = lambda: {'files': {}}
+        return worker
+
+    def test_wrong_mounted_key_fails_and_restore_brings_the_previous_files_back(self):
+        operation = '00000000-0000-0000-0000-000000000001'
+        with tempfile.TemporaryDirectory() as folder:
+            worker = self.make_worker(folder, b'{"other": 2}')
+            worker.snapshot(operation)
+            worker.paths['routes'].write_bytes(self.CANDIDATE)
+            worker.paths['override'].write_bytes(b'volumes: [vertex-keys]\n')
+            with self.assertRaisesRegex(RuntimeError, 'Vertex key file mismatch'):
+                worker.rollout()
+            worker.restore(operation)
+            self.assertEqual(worker.paths['routes'].read_bytes(), self.PREVIOUS)
+            self.assertFalse(worker.paths['override'].exists(), 'the key mount must be gone')
+
+    def test_matching_mounted_key_passes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            worker = self.make_worker(folder, b'{"stored": 1}')
+            worker.paths['routes'].write_bytes(self.CANDIDATE)
+            worker.rollout()
+
+
 if __name__ == '__main__':
     unittest.main()

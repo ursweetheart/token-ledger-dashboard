@@ -7,6 +7,11 @@
   }
   // Backend messages an admin meets in normal use; rarer operator errors stay as sent.
   var VIETNAMESE = {
+    'Key file must be JSON text of at most 16 KB': 'File key phải là JSON, tối đa 16 KB.',
+    'Key file must be a service_account JSON key': 'File không phải key JSON của service account.',
+    'Key file must use the Google OAuth token endpoint': 'File key trỏ tới địa chỉ cấp token không phải của Google.',
+    'Key file is missing service account fields': 'File key thiếu trường của service account.',
+    'Upload the service account file before using its reference': 'Hãy tải file key lên trước khi dùng tham chiếu này.',
     'Worker unavailable; inspect operation status before retrying': 'Không kết nối được dịch vụ quản lý Gateway. Xem trạng thái thao tác trước khi thử lại.',
     'Profile revision changed': 'Hồ sơ vừa được sửa ở nơi khác. Bấm Tải lại rồi làm lại.',
     'Preview expired; review a fresh preview': 'Bản xem trước đã cũ. Hãy xem lại bản mới.',
@@ -122,7 +127,10 @@
   var catalog = { providers: [], models: {} };
   function renderModels() {
     var provider = el('provider').value;
-    var providers = provider ? [provider] : catalog.providers;
+    var providers = (provider ? [provider] : catalog.providers).filter(function (p) {
+      var only = AUTH_PROVIDER[field('auth_type').value];
+      return only ? p === only : p !== 'vertex_ai';
+    });
     var options = [];
     providers.forEach(function (p) {
       [p + '/*'].concat(catalog.models[p] || []).forEach(function (name) {
@@ -131,6 +139,42 @@
     });
     el('model-options').replaceChildren.apply(el('model-options'), options);
   }
+  // Each Vertex type calls through one LiteLLM provider; the worker enforces the same rule.
+  var AUTH_PROVIDER = { vertex_express: 'gemini', vertex_sa: 'vertex_ai' };
+  function showAuth() {
+    var auth = field('auth_type').value, file = auth === 'vertex_sa';
+    el('form').querySelectorAll('[data-auth]').forEach(function (node) { node.hidden = (node.getAttribute('data-auth') === 'file') !== file; });
+    el('express-note').hidden = auth !== 'vertex_express';
+    field('vertex_project').required = file;
+    field('vertex_project').disabled = field('vertex_location').disabled = !file;
+    el('provider').value = AUTH_PROVIDER[auth] || '';
+    el('provider').disabled = !!AUTH_PROVIDER[auth];
+    renderModels();
+  }
+  // Another type means another kind of secret and model names: keep nothing from the previous one.
+  function switchAuth() {
+    ['secret_ref','alias','upstream','vertex_project'].forEach(function (name) { field(name).value = ''; });
+    field('vertex_location').value = 'global';
+    el('provider-key').value = ''; el('vertex-file').value = ''; el('vertex-identity').textContent = '';
+    el('extra-models').replaceChildren();
+    showAuth(); invalidate();
+  }
+  // Who each uploaded key belongs to. The server does not return it again, so it lasts until page reload.
+  var identities = {};
+  async function uploadKey(file) {
+    if (!file) return;
+    var target = new URL(base());
+    if (target.protocol !== 'https:' && ['localhost','127.0.0.1','[::1]'].indexOf(target.hostname) < 0) {
+      throw new Error('Trang đang dùng HTTP từ máy khác: không gửi file key. Hãy mở bằng HTTPS.');
+    }
+    if (file.size > 16384) throw new Error('File key tối đa 16 KB.');
+    var result = await request('/secrets/vertex', { value: await file.text() });
+    field('secret_ref').value = result.secret_ref; field('vertex_project').value = result.project_id;
+    el('vertex-identity').textContent = identities[result.secret_ref] =
+      result.client_email + ' · project ' + result.project_id + ' · key …' + result.private_key_id.slice(-6);
+    invalidate();
+    message('Đã lưu file key; bấm "4. Lưu thành bản nháp & xem lại" để lưu và xem trước.');
+  }
   async function loadCatalog() {
     var result = null;
     try { result = await request('/catalog'); }
@@ -138,7 +182,7 @@
     catalog = result && Array.isArray(result.providers) && result.models ? result : { providers: [], models: {} };
     el('provider').replaceChildren(new Option('Tất cả provider', ''));
     catalog.providers.forEach(function (p) { el('provider').add(new Option(p, p)); });
-    renderModels();
+    showAuth();
   }
   function budget() {
     if (field('budget_mode').value === 'unlimited') return { mode: 'unlimited' };
@@ -152,12 +196,17 @@
     return raw ? Number(raw) : null;
   }
   function input() {
-    return { code: field('code').value, name: field('name').value,
+    var p = { code: field('code').value, name: field('name').value,
       user_mode: field('user_mode').value, reporting_start_date: field('reporting_start_date').value,
       active: field('active').checked, secret_ref: field('secret_ref').value,
       models: [{ alias: field('alias').value, upstream: field('upstream').value }],
       rpm: limit('rpm'), tpm: limit('tpm'), budget: budget(),
       quota_response_mode: field('quota_response_mode').value };
+    // API key is the absence of auth_type, so older profiles compare equal.
+    var auth = field('auth_type').value;
+    if (auth !== 'api_key') p.auth_type = auth;
+    if (auth === 'vertex_sa') { p.vertex_project = field('vertex_project').value; p.vertex_location = field('vertex_location').value || 'global'; }
+    return p;
   }
   function addModel(model) {
     var group = document.createElement('div'); group.className = 'connection-extra-model';
@@ -186,13 +235,16 @@
   function fill(profile) {
     selected = profile; preview = null; el('apply').disabled = true; clearKey();
     el('preview-summary').textContent = ''; el('preview-result').textContent = ''; el('template').textContent = '';
-    el('form').reset(); renderModels();
+    el('form').reset(); el('vertex-identity').textContent = ''; showAuth();
     el('extra-models').replaceChildren();
     keyChoices(profile || {});
     if (profile) {
       var p = profile.draft;
       ['code','name','user_mode','reporting_start_date','secret_ref','rpm','tpm','quota_response_mode'].forEach(function (key) { field(key).value = p[key] === null ? '' : p[key]; });
       field('active').checked = p.active;
+      field('auth_type').value = p.auth_type || 'api_key'; showAuth();
+      if (p.auth_type === 'vertex_sa') { field('vertex_project').value = p.vertex_project; field('vertex_location').value = p.vertex_location; }
+      el('vertex-identity').textContent = identities[p.secret_ref] || '';
       field('alias').value = p.models[0].alias; field('upstream').value = p.models[0].upstream;
       p.models.slice(1).forEach(addModel);
       field('budget_mode').value = p.budget.mode; field('budget_usd').value = p.budget.usd === undefined ? '' : p.budget.usd;
@@ -234,7 +286,7 @@
   bind('reload', 'click', reload);
   bind('select', 'change', async function () { clearTimeout(poll); fill(el('select').value ? await request('/' + encodeURIComponent(el('select').value)) : null); });
   // The provider filter and the new-key box sit inside the form but are not part of the draft.
-  var NOT_DRAFT = ['connection-provider', 'connection-provider-key'];
+  var NOT_DRAFT = ['connection-provider', 'connection-provider-key', 'connection-vertex-file'];
   el('form').addEventListener('input', function (e) {
     if (NOT_DRAFT.indexOf(e.target.id) >= 0) return;
     invalidate();
@@ -250,12 +302,13 @@
   }
   // Fields an admin can change, compared against the applied profile. `code` never changes
   // once saved. A draft key missing from both lists fails browser_check.py (case 4.8).
-  var SUMMARY_FIELDS = [['name', 'Tên'], ['active', 'Đang hoạt động'], ['user_mode', 'Người dùng'],
+  var SUMMARY_FIELDS = [['auth_type', 'Kiểu xác thực'], ['vertex_project', 'Project'], ['vertex_location', 'Location'], ['name', 'Tên'], ['active', 'Đang hoạt động'], ['user_mode', 'Người dùng'],
     ['reporting_start_date', 'Ngày bắt đầu báo cáo'], ['secret_ref', 'Tham chiếu khoá'], ['models', 'Model'],
     ['rpm', 'RPM'], ['tpm', 'TPM'], ['quota_response_mode', 'Khi hết hạn mức'], ['budget', 'Ngân sách']];
   var SUMMARY_IGNORED = ['code'];
   root.dataset.summaryFields = SUMMARY_FIELDS.map(function (f) { return f[0]; }).concat(SUMMARY_IGNORED).join(',');
   function shown(key, value) {
+    if (key === 'auth_type') return value || 'api_key';
     if ((key === 'rpm' || key === 'tpm') && value === null) return 'Không giới hạn';
     if (value === undefined || value === null) return '(trống)';
     if (key === 'models') return value.map(function (m) { return m.alias + ' → ' + m.upstream; }).join(', ');
@@ -292,6 +345,19 @@
   bind('form', 'submit', async function () {
     el('preview').disabled = true;
     try { await saveThenPreview(); } finally { el('preview').disabled = false; }
+  });
+  field('auth_type').addEventListener('change', switchAuth);
+  bind('vertex-file', 'change', async function () {
+    var picked = el('vertex-file').files[0]; el('vertex-file').value = '';
+    await uploadKey(picked);
+  });
+  ['dragover','dragleave'].forEach(function (name) {
+    el('vertex-drop').addEventListener(name, function (e) { e.preventDefault(); el('vertex-drop').classList.toggle('is-over', name === 'dragover'); });
+  });
+  bind('vertex-drop', 'drop', async function (e) {
+    el('vertex-drop').classList.remove('is-over');
+    if (e.dataTransfer.files.length !== 1) throw new Error('Thả đúng một file key.');
+    await uploadKey(e.dataTransfer.files[0]);
   });
   bind('add-model','click',async function () { addModel(); invalidate(); });
   bind('import-secret','click',async function () {

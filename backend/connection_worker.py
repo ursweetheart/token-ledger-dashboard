@@ -32,11 +32,35 @@ from .connection_store import ConnectionStore
 from .connection_config import (Conflict, REF, digest, render_routes, render_registry,
     registry_row, quota_metadata, validate_budget, integration_template, route_id, load_yaml,
     deployment_env_digest, routable_catalog, is_wildcard, verification_model, concrete_alias,
-    CatalogUnavailable)
+    CatalogUnavailable, VERTEX_KEY_MOUNT)
 from .gateway import (QUOTA_FIELD, LOG_FIELD, is_managed_alias, merge_quota, parse_amount,
     quota_of)
 
 LOCK = 74120926
+PRICE_RELOAD_HOURS = 24
+VERTEX_TOKEN_URI = 'https://oauth2.googleapis.com/token'
+VERTEX_KEY_LIMIT = 16 * 1024
+
+
+def parse_vertex_key(value):
+    """Keep only known service-account fields. Errors never quote the file.
+
+    Other credential types (external_account, ...) can read local files or call any URL.
+    """
+    if not isinstance(value, str) or len(value.encode()) > VERTEX_KEY_LIMIT:
+        raise ValueError('Key file must be JSON text of at most 16 KB')
+    try:
+        data = json.loads(value)
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict) or data.get('type') != 'service_account':
+        raise ValueError('Key file must be a service_account JSON key')
+    if data.get('token_uri') != VERTEX_TOKEN_URI or data.get('universe_domain', 'googleapis.com') != 'googleapis.com':
+        raise ValueError('Key file must use the Google OAuth token endpoint')
+    required = ('project_id', 'private_key_id', 'private_key', 'client_email')
+    if any(not isinstance(data.get(name), str) or not data[name] for name in required):
+        raise ValueError('Key file is missing service account fields')
+    return {name: data[name] for name in ('type', *required, 'client_id', 'token_uri') if name in data}
 
 
 def restricted_directory(path):
@@ -82,9 +106,12 @@ class Gateway:
     def call(self, path, data=None, key=None, query=None):
         if path not in {'/key/generate','/key/delete','/key/list','/key/update',
                         '/health/liveliness','/v1/chat/completions','/model/info',
-                        '/public/providers','/public/litellm_model_cost_map'}:
+                        '/public/providers','/public/litellm_model_cost_map',
+                        '/schedule/model_cost_map_reload'}:
             raise ValueError('Unsupported Gateway action')
         url = self.url + path
+        if path == '/schedule/model_cost_map_reload':
+            url += '?' + urllib.parse.urlencode({'hours': PRICE_RELOAD_HOURS})
         if path == '/key/list':
             # Hai dạng truy vấn được phép: lọc đúng một alias (dùng cho thao tác
             # kết nối), hoặc phân trang toàn bộ (dùng cho tab Setting đọc hạn mức).
@@ -262,7 +289,10 @@ class Worker:
                 raise ValueError(f'Provider "{provider}" is not routable by the pinned Gateway')
             if not is_wildcard(m) and m['upstream'] not in catalog['models'][provider]:
                 raise ValueError(f'Model "{m["upstream"]}" is not a chat model in the Gateway catalog')
-        if p['secret_ref'] not in self.secrets():
+        if p.get('auth_type') == 'vertex_sa':
+            if p['secret_ref'] not in self.vertex_keys():
+                raise ValueError('Upload the service account file before using its reference')
+        elif p['secret_ref'] not in self.secrets():
             raise ValueError('Import provider secret before using its reference')
         routes, ownership = render_routes(original, profiles, baseline['ownership'])
         registry = render_registry(load_yaml(self.paths['registry'].read_text(encoding='utf-8-sig')), profiles)
@@ -278,6 +308,28 @@ class Worker:
                             # Keys carry models ["*"], so any route without a tag is reachable.
                             'untagged_routes': sorted({r.get('model_name') for r in deployed
                                                        if not (r.get('litellm_params') or {}).get('tags')})}}
+
+    def vertex_key_dir(self):
+        return self.state / 'vertex-keys'
+
+    def vertex_keys(self):
+        return {p.stem for p in self.vertex_key_dir().glob('*.json') if REF.fullmatch(p.stem)}
+
+    def import_vertex_key(self, value):
+        key = parse_vertex_key(value)
+        with self.lock():
+            folder = self.vertex_key_dir()
+            folder.mkdir(mode=0o700, exist_ok=True)
+            reference = 'KEY_MANAGED_' + uuid.uuid4().hex.upper()
+            # Never overwritten: a rollback still needs the previous file.
+            atomic_write(folder / f'{reference}.json', json.dumps(key).encode())
+        return {'secret_ref': reference, **{name: key[name]
+                for name in ('client_email', 'project_id', 'private_key_id')}}
+
+    def schedule_price_reload(self):
+        # Stored in the Gateway database and polled by every instance, so one call is enough.
+        self.gateways[0].call('/schedule/model_cost_map_reload', {})
+        return {'price_reload_hours': PRICE_RELOAD_HOURS}
 
     def compose(self, *args):
         command = ['docker','compose','--project-directory',str(self.root),'-f',str(self.root/'docker-compose.yml')]
@@ -314,6 +366,12 @@ class Worker:
                             if str((r.get('model_info') or {}).get('id','')).startswith('connection-')}
             if not expected_ids.issubset(loaded_ids):
                 raise RuntimeError('Gateway has not loaded the managed route revision')
+            key_files = {(r.get('litellm_params') or {}).get('vertex_credentials')
+                         for r in candidate.get('model_list',[])}
+            for mounted in sorted(k for k in key_files if str(k).startswith(VERTEX_KEY_MOUNT + '/')):
+                stored = self.vertex_key_dir() / mounted.rsplit('/', 1)[1]
+                if digest(self.compose('exec','-T',service,'cat',mounted)) != digest(stored.read_bytes()):
+                    raise RuntimeError('Gateway Vertex key file mismatch')
             required = self.secrets()
             # Values remain in memory and never become an exception or log body.
             raw = self.compose('exec','-T',service,'env').decode()
@@ -487,6 +545,10 @@ class Worker:
                     services = {service: {'env_file': [str(self.paths['environment'])], 'environment': {
                         'MANAGED_SECRET_REFS': ','.join(sorted(self.secrets())), 'QUOTA_CHAT_TAGS': ','.join(chat)}}
                         for service in ('litellm-1','litellm-2')}
+                    if self.vertex_key_dir().is_dir():
+                        for service in services:
+                            services[service]['volumes'] = [{'type':'bind','source':str(self.vertex_key_dir()),
+                                                             'target':VERTEX_KEY_MOUNT,'read_only':True}]
                     for index,service in enumerate(('litellm-1','litellm-2')):
                         endpoint = urllib.parse.urlsplit(self.gateways[index].url)
                         if endpoint.hostname in {'127.0.0.1','localhost'} and endpoint.scheme=='http' and endpoint.port:
@@ -916,6 +978,8 @@ def build_app(worker, credential):
                 return worker.catalog()
             if action=='secret' and set(body)=={'value'}:
                 return worker.import_secret(body['value'])
+            if action=='vertex-secret' and set(body)=={'value'}:
+                return worker.import_vertex_key(body['value'])
             if action=='quota-list' and not body:
                 return worker.quota_list()
             if action=='quota-set' and set(body)=={'key_alias','amount','actor'}:
