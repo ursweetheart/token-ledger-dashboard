@@ -231,7 +231,9 @@ jobs:
       # Moc do 20/09/2026 (lan 2): 96 -> 98, khoa lai hanh vi ba nut cua tab
       # Setting sau khi bo phuong an mot nut doi nghia theo trang thai.
       # The branch adds three agent-scope checks on top of main's 98.
-      EXPECTED_JS: "122"
+      # Moc do 24/12/2026: 122 -> 126, agent chi co hoa don (co token, khong co so luot)
+      # khong con bi hien la "chua dung".
+      EXPECTED_JS: "126"
     steps:
       - uses: actions/checkout@v4
 
