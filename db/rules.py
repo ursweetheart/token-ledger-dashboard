@@ -33,6 +33,10 @@ MODELS = [
     # (1 request), chua co dong hoa don nao.
     (14, "gemini-4-argon", "gemini-4"),
     (15, "deep-research-pro-preview", "deep-research"),
+    # Them 24/12/2026, tu hoa don tai ngay 24/12: tools-quizz (5 SKU hydrogen) va
+    # feedback-dms-tiep-thi (2 SKU 3.1 flash image).
+    (16, "gemini-4-hydrogen", "gemini-4"),
+    (17, "gemini-3.1-flash-image", "gemini-3"),
 ]
 MODEL_ID = {name: i for i, name, _ in MODELS}
 
@@ -81,6 +85,7 @@ MODEL_PATTERNS = [
     ("embedding 1.0", "gemini-embedding-1.0"),
     ("embedding 2", "gemini-embedding-2"),
     ("3.1 flash lite", "gemini-3.1-flash-lite"),
+    ("3.1 flash image", "gemini-3.1-flash-image"),
     # PHAI dung TRUOC "3.5 flash": chuoi ngan nam tron trong chuoi dai.
     # Do 31/08: thieu dong nay thi guess_model("gemini/gemini-3.5-flash-lite")
     # tra ve "gemini-3.5-flash" -- khop nham sang model khac gia, IM LANG.
@@ -89,6 +94,7 @@ MODEL_PATTERNS = [
     ("3.8 flash", "gemini-3.8-flash"),
     ("3.6 flash", "gemini-3.6-flash"),
     ("4 argon", "gemini-4-argon"),
+    ("4 hydrogen", "gemini-4-hydrogen"),
     ("deep research pro", "deep-research-pro-preview"),
     ("3 pro", "gemini-3-pro"),
     ("3 flash", "gemini-3-flash"),

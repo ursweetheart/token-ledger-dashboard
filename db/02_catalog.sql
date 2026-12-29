@@ -9,14 +9,14 @@ INSERT INTO dim_agent (agent_id, code, name, gcp_project_id, has_org_tree,
                        is_running, has_google_source) VALUES
   (1, 'contact-center', 'Chatbot Contact Center', 'pro-tuner-454203-v3', FALSE, '2025-03-19', '2026-01-13', NULL, TRUE, TRUE),
   (2, 'sale-agent', 'Sale Agent', 'tranquil-post-471401-c1', FALSE, '2025-09-07', '2026-01-01', NULL, TRUE, TRUE),
-  (3, 'invoice', 'Multi modal AI Invoice', 'multimodal-invoice', FALSE, '2025-09-15', '2026-01-22', '2026-11-04', FALSE, TRUE),
-  (4, 'tools-quizzer', 'Tools Quizzer', 'tools-quizz', FALSE, '2026-04-10', '2026-06-17', '2026-11-04', FALSE, TRUE),
+  (3, 'invoice', 'Multi modal AI Invoice', 'multimodal-invoice', FALSE, '2025-09-15', '2026-01-22', '2026-12-22', FALSE, TRUE),
+  (4, 'tools-quizzer', 'Tools Quizzer', 'tools-quizz', FALSE, '2026-04-10', '2026-06-17', '2026-12-11', FALSE, TRUE),
   (5, 'tla-hd', 'Trợ Lý Ảo Hợp Đồng', 'ai-chatbot-contract', TRUE, '2026-06-20', '2026-07-02', NULL, TRUE, TRUE),
   (6, 'dms-feedback', 'Phân Loại Phản Hồi Tiếp Thị', 'feedback-dms-tiep-thi', FALSE, '2026-06-25', '2026-07-06', NULL, TRUE, TRUE),
   (7, 'crm-feedback', 'Phân Loại Dữ Liệu CRM', 'crm-500509', FALSE, '2026-06-25', '2026-07-06', NULL, TRUE, TRUE),
   (8, 'ralli', 'Trợ lý ảo Ralli', 'tla-ralli', TRUE, NULL, '2026-03-14', NULL, TRUE, FALSE);
 
--- 15 models, canonical hyphenated names.
+-- 17 models, canonical hyphenated names.
 INSERT INTO dim_model (model_id, name, family, provider) VALUES
   (1, 'gemini-2.0-flash', 'gemini-2.0', 'Google'),
   (2, 'gemini-2.5-flash', 'gemini-2.5', 'Google'),
@@ -32,12 +32,15 @@ INSERT INTO dim_model (model_id, name, family, provider) VALUES
   (12, 'gemini-3.5-flash-lite', 'gemini-3', 'Google'),
   (13, 'gemini-3.8-flash', 'gemini-3', 'Google'),
   (14, 'gemini-4-argon', 'gemini-4', 'Google'),
-  (15, 'deep-research-pro-preview', 'deep-research', 'Google');
+  (15, 'deep-research-pro-preview', 'deep-research', 'Google'),
+  (16, 'gemini-4-hydrogen', 'gemini-4', 'Google'),
+  (17, 'gemini-3.1-flash-image', 'gemini-3', 'Google');
 
--- 73 mappings. The three sources name models in three different ways:
+-- 82 mappings. The three sources name models in three different ways:
 --   billing 'gemini-embedding-001'  <->  monitoring 'gemini-embedding-1.0'
 INSERT INTO dim_model_alias (source, raw_name, model_id) VALUES
   ('billing_sku', '07D6-73CA-C859', 5),
+  ('billing_sku', '096D-0370-0236', 6),
   ('billing_sku', '0F51-429B-C2DC', 4),
   ('billing_sku', '13B8-087F-4762', 10),
   ('billing_sku', '1A3C-5BA0-2C48', 14),
@@ -55,8 +58,10 @@ INSERT INTO dim_model_alias (source, raw_name, model_id) VALUES
   ('billing_sku', '4F40-96C8-648E', 13),
   ('billing_sku', '5308-F418-CF26', 2),
   ('billing_sku', '530B-F4DF-9814', 6),
+  ('billing_sku', '53D2-5575-246B', 16),
   ('billing_sku', '54F8-C433-9340', 7),
   ('billing_sku', '56F0-A86F-DC9F', 2),
+  ('billing_sku', '57EE-D308-69D7', 16),
   ('billing_sku', '5882-9C22-CC57', 7),
   ('billing_sku', '5904-BFA2-5FD5', 12),
   ('billing_sku', '5CDC-4C82-2AEC', 2),
@@ -67,6 +72,7 @@ INSERT INTO dim_model_alias (source, raw_name, model_id) VALUES
   ('billing_sku', '708F-91CD-F57A', 14),
   ('billing_sku', '7133-23F2-04B7', 3),
   ('billing_sku', '7207-AF1D-C15D', 12),
+  ('billing_sku', '79EE-4DC9-1607', 17),
   ('billing_sku', '7D01-E782-4D0D', 14),
   ('billing_sku', '8DCE-878A-487F', 1),
   ('billing_sku', '90DC-1471-C3D3', 11),
@@ -78,13 +84,18 @@ INSERT INTO dim_model_alias (source, raw_name, model_id) VALUES
   ('billing_sku', 'A1C3-9773-AA71', 13),
   ('billing_sku', 'ACA6-865B-F153', 5),
   ('billing_sku', 'AE88-DBF3-FE12', 14),
+  ('billing_sku', 'C1CE-B525-5A70', 16),
   ('billing_sku', 'C2BC-2466-DBDE', 2),
   ('billing_sku', 'C5EE-B267-EE7E', 13),
+  ('billing_sku', 'C800-7FC1-5A09', 16),
+  ('billing_sku', 'CE23-3061-A132', 17),
   ('billing_sku', 'D4AA-2AC4-00B7', 13),
+  ('billing_sku', 'DFD8-4563-7AEA', 12),
   ('billing_sku', 'E211-E01C-0CB3', 9),
   ('billing_sku', 'E29F-D73B-E460', 2),
   ('billing_sku', 'EA50-85B9-CE87', 13),
   ('billing_sku', 'EBC7-B1E9-1DA3', 3),
+  ('billing_sku', 'EE44-9F76-4702', 16),
   ('billing_sku', 'F2C1-F842-5D84', 5),
   ('billing_sku', 'F9BE-D8E8-69E9', 8),
   ('billing_sku', 'FB70-0CFB-9533', 6),
@@ -111,8 +122,8 @@ INSERT INTO dim_model_alias (source, raw_name, model_id) VALUES
   ('gateway', 'gemini/gemini-3.5-flash-lite', 12),
   ('gateway', 'gemini/gemini-2.5-flash', 2);
 
--- 64 measurement aliases: 13 monitoring
--- measures + 51 invoice SKUs. Replaces guessing names with
+-- 73 measurement aliases: 13 monitoring
+-- measures + 60 invoice SKUs. Replaces guessing names with
 -- regex and LIKE '%token_count'. Source: descriptor + Cloud Billing Catalog.
 INSERT INTO dim_metric_alias (source, raw_name, label, measures, kind, metric_kind, value_type) VALUES
   ('monitoring', 'generativelanguage.googleapis.com/generate_content_usage_output_token_count', 'Generate content usage output token count.', 'token', 'output', 'DELTA', 'INT64'),
@@ -129,6 +140,7 @@ INSERT INTO dim_metric_alias (source, raw_name, label, measures, kind, metric_ki
   ('monitoring', 'serviceruntime.googleapis.com/api/request_count', 'The count of completed requests.', 'calls', NULL, 'DELTA', 'INT64'),
   ('monitoring', 'serviceruntime.googleapis.com/api/request_latencies', 'Distribution of latencies in seconds for non-streaming requests.', 'latency', NULL, 'DELTA', 'DISTRIBUTION'),
   ('billing_sku', '07D6-73CA-C859', 'Generate_content cached text input token count for gemini 3 flash', 'token', 'cached', NULL, NULL),
+  ('billing_sku', '096D-0370-0236', 'Generate_content image output token count for Gemini 3 Pro Image', 'token', 'output', NULL, NULL),
   ('billing_sku', '0F51-429B-C2DC', 'Generate content output token count Gemini 2.5 Pro short output text', 'token', 'output', NULL, NULL),
   ('billing_sku', '13B8-087F-4762', 'EmbedContent input token count for gemini-embedding-2 text', 'token', 'input', NULL, NULL),
   ('billing_sku', '1A3C-5BA0-2C48', 'Generate content output token count gemini 4 argon text', 'token', 'output', NULL, NULL),
@@ -146,8 +158,10 @@ INSERT INTO dim_metric_alias (source, raw_name, label, measures, kind, metric_ki
   ('billing_sku', '4F40-96C8-648E', 'Generate content input token count gemini 3.8 flash text', 'token', 'input', NULL, NULL),
   ('billing_sku', '5308-F418-CF26', 'Generate content input token count gemini 2.5 flash input audio', 'token', 'input', NULL, NULL),
   ('billing_sku', '530B-F4DF-9814', 'Generate_content text output token count for gemini 3 pro short', 'token', 'output', NULL, NULL),
+  ('billing_sku', '53D2-5575-246B', 'Generate content cached input token count gemini 4 hydrogen image', 'token', 'cached', NULL, NULL),
   ('billing_sku', '54F8-C433-9340', 'Generate content input token count gemini 3.1 flash lite preview text', 'token', 'input', NULL, NULL),
   ('billing_sku', '56F0-A86F-DC9F', 'Generate content input token count gemini 2.5 flash long input text', 'token', 'input', NULL, NULL),
+  ('billing_sku', '57EE-D308-69D7', 'Generate content cached input token count gemini 4 hydrogen text', 'token', 'cached', NULL, NULL),
   ('billing_sku', '5882-9C22-CC57', 'Generate content output token count gemini 3.1 flash lite preview text', 'token', 'output', NULL, NULL),
   ('billing_sku', '5904-BFA2-5FD5', 'Generate content output token count gemini 3.5 flash lite text', 'token', 'output', NULL, NULL),
   ('billing_sku', '5CDC-4C82-2AEC', 'Generate content cached input token count gemini 2.5 flash input short text', 'token', 'cached', NULL, NULL),
@@ -158,6 +172,7 @@ INSERT INTO dim_metric_alias (source, raw_name, label, measures, kind, metric_ki
   ('billing_sku', '708F-91CD-F57A', 'Generate content input token count gemini 4 argon text', 'token', 'input', NULL, NULL),
   ('billing_sku', '7133-23F2-04B7', 'Generate content output token count gemini 2.5 flash lite short output text non-thinking', 'token', 'output', NULL, NULL),
   ('billing_sku', '7207-AF1D-C15D', 'Generate content input token count gemini 3.5 flash lite text', 'token', 'input', NULL, NULL),
+  ('billing_sku', '79EE-4DC9-1607', 'Gemini 3.1 Flash Image Text Input - Predictions', 'token', 'input', NULL, NULL),
   ('billing_sku', '7D01-E782-4D0D', 'Generate content cached input token count gemini 4 argon image', 'token', 'cached', NULL, NULL),
   ('billing_sku', '8DCE-878A-487F', 'GenerateContent audio input token count for Gemini 2.0 Flash', 'token', 'input', NULL, NULL),
   ('billing_sku', '90DC-1471-C3D3', 'Generate content output token count gemini 3.6 flash text', 'token', 'output', NULL, NULL),
@@ -169,18 +184,23 @@ INSERT INTO dim_metric_alias (source, raw_name, label, measures, kind, metric_ki
   ('billing_sku', 'A1C3-9773-AA71', 'Generate content cached input token count gemini 3.8 flash text', 'token', 'cached', NULL, NULL),
   ('billing_sku', 'ACA6-865B-F153', 'Generate_content text output token count for gemini 3 flash', 'token', 'output', NULL, NULL),
   ('billing_sku', 'AE88-DBF3-FE12', 'Generate content input token count gemini 4 argon image', 'token', 'input', NULL, NULL),
+  ('billing_sku', 'C1CE-B525-5A70', 'Generate content input token count gemini 4 hydrogen text', 'token', 'input', NULL, NULL),
   ('billing_sku', 'C2BC-2466-DBDE', 'Generate content cached input token count gemini 2.5 flash input audio', 'token', 'cached', NULL, NULL),
   ('billing_sku', 'C5EE-B267-EE7E', 'Generate content output token count gemini 3.8 flash text', 'token', 'output', NULL, NULL),
+  ('billing_sku', 'C800-7FC1-5A09', 'Generate content input token count gemini 4 hydrogen image', 'token', 'input', NULL, NULL),
+  ('billing_sku', 'CE23-3061-A132', 'Gemini 3.1 Flash Image Text Output - Predictions', 'token', 'output', NULL, NULL),
   ('billing_sku', 'D4AA-2AC4-00B7', 'Generate content input token count gemini 3.8 flash image', 'token', 'input', NULL, NULL),
+  ('billing_sku', 'DFD8-4563-7AEA', 'Generate content input token count gemini 3.5 flash lite audio', 'token', 'input', NULL, NULL),
   ('billing_sku', 'E211-E01C-0CB3', 'EmbedContent input token count for gemini-embedding-001', 'token', 'input', NULL, NULL),
   ('billing_sku', 'E29F-D73B-E460', 'Generate content output token count gemini 2.5 flash long input text', 'token', 'output', NULL, NULL),
   ('billing_sku', 'EA50-85B9-CE87', 'Generate content cached input token count gemini 3.8 flash image', 'token', 'cached', NULL, NULL),
   ('billing_sku', 'EBC7-B1E9-1DA3', 'Generate_content text cached input token count for gemini 2.5 Flash Lite', 'token', 'cached', NULL, NULL),
+  ('billing_sku', 'EE44-9F76-4702', 'Generate content output token count gemini 4 hydrogen text', 'token', 'output', NULL, NULL),
   ('billing_sku', 'F2C1-F842-5D84', 'Generate_content text input token count for gemini 3 flash', 'token', 'input', NULL, NULL),
   ('billing_sku', 'F9BE-D8E8-69E9', 'Generate content output token count gemini 3.5 flash text', 'token', 'output', NULL, NULL),
   ('billing_sku', 'FB70-0CFB-9533', 'Generate_content text input token count for gemini 3 pro short', 'token', 'input', NULL, NULL);
 
--- 12 OFFICIAL prices from Cloud Billing Catalog (USD / 1 million tokens).
+-- 13 OFFICIAL prices from Cloud Billing Catalog (USD / 1 million tokens).
 -- This table used to be EMPTY. Each model takes the price of the SKU with the
 -- largest volume in the invoice. The catalog has CURRENT prices only, no history.
 -- Models WITH NO INVOICE have no volume to choose by -> take the STANDARD TEXT
@@ -197,7 +217,8 @@ INSERT INTO ref_price (model_id, effective_from, price_input, price_output, pric
   (9, '2026-08-13', 0.15000000, NULL, NULL, 'google'),
   (10, '2026-08-13', 0.20000000, NULL, NULL, 'google'),
   (11, '2026-08-13', 0.75000000, 3.75000000, NULL, 'google'),
-  (12, '2026-08-13', 0.30000000, 2.50000000, 0.03000000, 'google');
+  (12, '2026-08-13', 0.30000000, 2.50000000, 0.03000000, 'google'),
+  (17, '2026-08-13', 0.50000000, 3.00000000, NULL, 'google');
 
 -- Hard-coded FX rate (decision M-F). Pull it from an API later; the structure stays.
 INSERT INTO ref_fx (day, vnd_per_usd, source) VALUES ('2026-08-08', 25200, 'hardcoded (app.js)');

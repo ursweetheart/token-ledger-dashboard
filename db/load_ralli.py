@@ -72,6 +72,9 @@ def main() -> None:
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 allow_abbrev=False)
     p.add_argument("--db", default=connect.DEFAULT_DSN)
+    p.add_argument("--file", type=Path, default=LOG_FILE,
+                   help="token_usage JSON to load. A database dump has no app statistics next to"
+                        " it, so the unit cross-check then needs --allow-unit-mismatch")
     # Danh ba to chuc chi cap nhat qua load_org.py, ma load_org bi chan khi da co
     # Gateway connection (gateway_registry.guard_legacy). Danh ba cu thi so luot
     # khong gan duoc don vi lech voi app. Co nay chi ha DUNG phep doi chieu do
@@ -95,7 +98,15 @@ def main() -> None:
         (f"__unattributed_{RALLI}__",))[0]
     unattributed_unit = f"__unattributed_{RALLI}__"
 
-    calls = json.loads(LOG_FILE.read_text(encoding="utf-8-sig"))
+    calls = json.loads(args.file.read_text(encoding="utf-8-sig"))
+    # App Ralli co du lieu DEMO sinh san nam chung bang voi so that (24/12/2026:
+    # 196.045/208.602 dong, nhan 'bct_2026_demo'). Dong demo co dung 16 truong nhu
+    # dinh dang 3, nen phep dem truong KHONG bat duoc - phai loai theo nhan.
+    n_all = len(calls)
+    calls = [c for c in calls if "demo_seed_tag" not in c]
+    if n_all != len(calls):
+        log.warning("  skipped %d demo rows (demo_seed_tag), %d real rows left",
+                    n_all - len(calls), len(calls))
 
     records: list[tuple] = []
     missing_model: collections.Counter = collections.Counter()
@@ -172,7 +183,10 @@ def main() -> None:
     # Ta phai ra dung con so do. Lech nghia la khau gan don vi sai - xem chu
     # thich o load_org.py.
     unattributed_app = None
-    for u in json.loads(YEAR_STATS.read_text(encoding="utf-8-sig")).get("by_unit", []):
+    year_stats = args.file.with_name(YEAR_STATS.name)
+    by_unit = (json.loads(year_stats.read_text(encoding="utf-8-sig")).get("by_unit", [])
+               if year_stats.exists() else [])
+    for u in by_unit:
         if str(u.get("unit_name", "")).strip().lower() in ("không xác định", "khong xac dinh"):  # vi-ok: the app's own label
             unattributed_app = u.get("calls")
 
@@ -185,7 +199,9 @@ def main() -> None:
         errors.append(f"cached NULL {missing_cached} != {src_missing_cached} records missing the field")
     if by_format != dict(src_by_format):
         errors.append(f"record format {by_format} != {dict(src_by_format)} counted from the raw table")
-    if unattributed_app is None:
+    if unattributed_app is None and args.allow_unit_mismatch and not year_stats.exists():
+        log.warning("  no %s next to the source - unit cross-check skipped", year_stats.name)
+    elif unattributed_app is None:
         errors.append(f"could not find the 'Khong xac dinh' entry in {YEAR_STATS.name}"  # vi-ok: the app's own label
                    f" - the independent cross-check is gone, refusing to load blind")
     elif unattributed_calls != unattributed_app:
