@@ -26,6 +26,6 @@ jobs:
       - run: docker compose -f tests/gateway-connections/compose.yaml up -d
       - run: python tests/gateway-connections/setup_ledger.py
       - run: python tests/gateway-connections/probe.py
-      - run: python -m pytest tests/connection_config_cases.py tests/connection_auth_cases.py tests/connection_admin_cases.py tests/connection_migration_cases.py -q
+      - run: python -m pytest tests/connection_config_cases.py tests/connection_auth_cases.py tests/connection_admin_cases.py tests/connection_migration_cases.py tests/gateway_takeover_cases.py -q
       - if: always()
         run: docker compose -f tests/gateway-connections/compose.yaml down -v

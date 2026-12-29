@@ -248,7 +248,7 @@ def apply_migrations(dsn: str) -> None:
 # Không bảng nào ở đây có khoá ngoại trỏ sang bảng khác, nên TRUNCATE ... CASCADE các bảng
 # còn lại không lan tới chúng. tests/test_connect_migrations.py quét mọi migration và ĐỎ nếu
 # có migration ghi dòng vào một bảng chưa có tên ở đây.
-KEEP_ON_REBUILD = ("alembic_version", "ref_source", "ref_model_catalog",
+KEEP_ON_REBUILD = ("alembic_version", "ref_source", "ref_gateway_takeover", "ref_model_catalog",
                    "ref_model_price_version", "ref_price_sync_state",
                    "gateway_connection_profile", "gateway_connection_operation",
                    "gateway_connection_key", "gateway_connection_audit",

@@ -69,9 +69,9 @@ def _rows(cn, sql: str, params=()) -> list[dict]:
 # hai agent; chỉ tầng đọc này đổi agent_id/tên khi trả ra.
 #
 # ai-chatbot-contract (agent đăng ký qua Gateway 12/10/2026) là CÙNG ứng dụng với
-# tla-hd. Chốt 28/10/2026: hiện một tên, CỘNG DỒN số của cả hai. Đã biết hệ quả:
-# từ 12/10 lượt gọi qua Gateway có mặt ở cả nguồn app lẫn gateway, nên tổng
-# TLA-HĐ tính hai lần phần đó (đo 28/10: app 7.006.179 / gateway 7.051.944 token).
+# tla-hd. Chốt 28/10/2026: hiện một tên, CỘNG DỒN số của cả hai. Từ
+# 24/12/2026 cộng không còn đếm đôi: ref_gateway_takeover (migration 017) bỏ hoá đơn,
+# monitoring và app của tla-hd từ 12/10, nên mỗi ngày chỉ một trong hai agent có số.
 MERGED_AGENTS = {"ai-chatbot-contract": "tla-hd"}
 
 
@@ -429,7 +429,11 @@ def usage_hourly(cn, ph, start: str, end: str) -> list[dict]:
                h.cached_tokens, h.cost_usd, h.source
         FROM fact_usage_hourly h
         JOIN dim_agent g ON g.agent_id = h.agent_id
+        LEFT JOIN gateway_takeover_day t
+          ON t.agent_id = h.agent_id AND t.model_id = h.model_id
         WHERE h.hour >= {ph} AND h.hour < ({ph}::date + 1)
+          -- Cùng luật với view usage_counted (migration 017), cho bảng theo giờ.
+          AND (t.from_day IS NULL OR (h.source = 'gateway') = (h.hour >= t.from_day))
         ORDER BY h.hour, h.agent_id, h.model_id, h.account_id, h.source""",
         (start, end))
     for x in r:
