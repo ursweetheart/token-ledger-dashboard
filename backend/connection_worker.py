@@ -16,6 +16,7 @@ import shutil
 import sys
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -37,6 +38,9 @@ from .gateway import (QUOTA_FIELD, LOG_FIELD, is_managed_alias, merge_quota, par
     quota_of)
 
 LOCK = 74120926
+# Serialises read-merge-write of a key's quota. Not `Worker.lock`: that one refuses at once while
+# a deployment runs, and blocking an agent from the Setting tab must still work then.
+QUOTA_WRITE = threading.Lock()
 PRICE_RELOAD_HOURS = 24
 VERTEX_TOKEN_URI = 'https://oauth2.googleapis.com/token'
 VERTEX_KEY_LIMIT = 16 * 1024
@@ -748,36 +752,33 @@ class Worker:
                 return {'keys': out}
             page += 1
 
-    def _write_quota(self, key_alias, new_quota, actor):
+    def _write_quota(self, key_alias, amount, actor, add=False):
         """ĐỌC - GỘP - GHI LẠI CẢ CỤC cho một khoá KHÔNG do tab Kết nối quản lý."""
         if not isinstance(key_alias, str) or not key_alias:
             raise ValueError('key_alias required')
         if not isinstance(actor, str) or not actor:
             raise ValueError('actor required')
+        amount = parse_amount(amount)
         # Từ chối trước mọi lệnh gọi Gateway: khoá do tab Kết nối cấp chỉ sửa ở tab đó.
         if is_managed_alias(key_alias):
             raise Conflict('Key này do tab Kết nối agent quản lý. Sửa hạn mức ở tab đó (cần khoá quản trị).')
         gateway = self.gateways[0]
-        key = gateway.key(key_alias)
-        if key is None:
-            raise KeyError(key_alias)
-        metadata = merge_quota(key.get('metadata') or {}, new_quota, actor)
-        gateway.call('/key/update', {'key_alias':key_alias, 'metadata':metadata})
+        with QUOTA_WRITE:
+            key = gateway.key(key_alias)
+            if key is None:
+                raise KeyError(key_alias)
+            new_quota = (quota_of(key) or 0.0) + amount if add else amount
+            metadata = merge_quota(key.get('metadata') or {}, new_quota, actor)
+            gateway.call('/key/update', {'key_alias':key_alias, 'metadata':metadata})
         return {'key_alias':key_alias, 'metadata':metadata}
 
     def quota_set(self, key_alias, amount, actor):
         """Đặt hạn mức thành một con số."""
-        return self._write_quota(key_alias, parse_amount(amount), actor)
+        return self._write_quota(key_alias, amount, actor)
 
     def quota_top_up(self, key_alias, amount, actor):
         """Cộng thêm vào hạn mức hiện có (chưa có thì coi như 0)."""
-        added = parse_amount(amount)
-        if is_managed_alias(key_alias):
-            raise Conflict('Key này do tab Kết nối agent quản lý. Sửa hạn mức ở tab đó (cần khoá quản trị).')
-        key = self.gateways[0].key(key_alias)
-        if key is None:
-            raise KeyError(key_alias)
-        return self._write_quota(key_alias, (quota_of(key) or 0.0) + added, actor)
+        return self._write_quota(key_alias, amount, actor, add=True)
 
     def verify(self, operation_id, virtual_key, test_model=None):
         with self.lock():
