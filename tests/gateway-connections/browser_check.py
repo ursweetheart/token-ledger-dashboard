@@ -125,11 +125,11 @@ def main():
         # 4.4: unchanged applied profile → no new revision, "no change" summary.
         preview_now('Không có thay đổi so với bản đang chạy')  # vi-ok: UI text the check matches
         assert saves()==2 and previews()[-1]['expected_revision']==2
-        # 4.3: edit RPM without saving → the preview shows the NEW value, one revision later.
-        form.locator('[name=rpm]').fill('20')
-        preview_now('RPM: 2000 → 20')
-        assert saves()==3 and previews()[-1]['expected_revision']==3 and profile['draft']['rpm']==20
-        assert summary.inner_text().count('→')==1, summary.inner_text()  # only RPM differs
+        # 4.3: edit the budget without saving → the preview shows the NEW value, one revision later.
+        form.locator('[name=budget_usd]').fill('20')
+        preview_now('→ 20 USD')
+        assert saves()==3 and previews()[-1]['expected_revision']==3 and profile['draft']['budget']['usd']==20
+        assert summary.inner_text().count('→')==1, summary.inner_text()  # only the budget differs
         # 4.8: every draft key is compared or deliberately ignored; a new form field fails here.
         covered=set(panel.get_attribute('data-summary-fields').split(','))
         assert set(profile['draft'])<=covered, set(profile['draft'])-covered
@@ -256,7 +256,7 @@ def main():
         page.locator('#connection-select').select_option('browser-agent')
         page.screenshot(path=str(ROOT/'.worktrees/gateway-connections-ui.png'),full_page=True)
         print('PASS: real Chromium login, provider catalog suggestions, multi-model draft, save-then-preview (button and Enter), '
-              'change summary (never applied / no change / RPM / secret ref), rejected save sends no preview, baseline accept stays disabled, '
+              'change summary (never applied / no change / budget / secret ref), rejected save sends no preview, baseline accept stays disabled, '
               'new-password credential fields, preview/apply, key issuance, single and bulk revocation messages, inconclusive test with test model, '
               'template, credential memory/origin isolation')
         browser.close()

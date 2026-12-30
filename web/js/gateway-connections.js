@@ -200,17 +200,12 @@
     if (!raw.trim() || !Number.isFinite(amount) || amount < 0) throw new Error('Nhập hạn mức USD không âm hoặc chọn không giới hạn.');
     return { mode: 'finite', usd: amount };
   }
-  // Empty = no Gateway-side limit (null); the provider's own API quota still applies.
-  function limit(name) {
-    var raw = field(name).value.trim();
-    return raw ? Number(raw) : null;
-  }
   function input() {
     var p = { code: field('code').value, name: field('name').value,
       user_mode: field('user_mode').value, reporting_start_date: field('reporting_start_date').value,
       active: field('active').checked, secret_ref: field('secret_ref').value,
       models: [{ alias: field('alias').value, upstream: field('upstream').value }],
-      rpm: limit('rpm'), tpm: limit('tpm'), budget: budget(),
+      budget: budget(),
       quota_response_mode: field('quota_response_mode').value };
     // API key is the absence of auth_type, so older profiles compare equal.
     var auth = field('auth_type').value;
@@ -309,7 +304,7 @@
     keyChoices(profile || {});
     if (profile) {
       var p = profile.draft;
-      ['code','name','user_mode','reporting_start_date','secret_ref','rpm','tpm','quota_response_mode'].forEach(function (key) { field(key).value = p[key] === null ? '' : p[key]; });
+      ['code','name','user_mode','reporting_start_date','secret_ref','quota_response_mode'].forEach(function (key) { field(key).value = p[key] === null ? '' : p[key]; });
       field('active').checked = p.active;
       field('auth_type').value = p.auth_type || 'api_key'; showAuth();
       if (p.auth_type === 'vertex_sa') { field('vertex_project').value = p.vertex_project; field('vertex_location').value = p.vertex_location; }
@@ -373,12 +368,11 @@
   // once saved. A draft key missing from both lists fails browser_check.py (case 4.8).
   var SUMMARY_FIELDS = [['auth_type', 'Kiểu xác thực'], ['vertex_project', 'Project'], ['vertex_location', 'Location'], ['name', 'Tên'], ['active', 'Đang hoạt động'], ['user_mode', 'Người dùng'],
     ['reporting_start_date', 'Ngày bắt đầu báo cáo'], ['secret_ref', 'Tham chiếu khoá'], ['models', 'Model'],
-    ['rpm', 'RPM'], ['tpm', 'TPM'], ['quota_response_mode', 'Khi hết hạn mức'], ['budget', 'Ngân sách']];
+    ['quota_response_mode', 'Khi hết hạn mức'], ['budget', 'Ngân sách']];
   var SUMMARY_IGNORED = ['code'];
   root.dataset.summaryFields = SUMMARY_FIELDS.map(function (f) { return f[0]; }).concat(SUMMARY_IGNORED).join(',');
   function shown(key, value) {
     if (key === 'auth_type') return value || 'api_key';
-    if ((key === 'rpm' || key === 'tpm') && value === null) return 'Không giới hạn';
     if (value === undefined || value === null) return '(trống)';
     if (key === 'models') return value.map(function (m) {
       return m.alias + ' → ' + m.upstream + (m.secret_ref ? ' [' + (m.auth_type || 'api_key') + ' …' + m.secret_ref.slice(-4) + ']' : '');

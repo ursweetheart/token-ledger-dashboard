@@ -157,8 +157,6 @@ Chín đầu việc, trong repo này. B2→B6 là sửa file; B1, B7, B8 là tha
     litellm_params:
       model: <tên upstream thật>
       api_key: os.environ/KEY_<MÃ_AGENT>
-      rpm: 15
-      tpm: 1000000
       tags: ["<mã agent>"]
   ```
 - **Xong khi:** đúng **một** tag định danh trên tuyến.

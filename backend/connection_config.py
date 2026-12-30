@@ -10,7 +10,7 @@ import yaml
 from db.gateway_registry import parse_config
 
 FIELDS = {'code', 'name', 'user_mode', 'reporting_start_date', 'active', 'secret_ref',
-          'models', 'rpm', 'tpm', 'budget', 'quota_response_mode'}
+          'models', 'budget', 'quota_response_mode'}
 CODE = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 REF = re.compile(r'[A-Z][A-Z0-9_]{1,95}\Z')
 MODEL_NAME = re.compile(r'[A-Za-z0-9_./:-]+\Z')
@@ -175,6 +175,8 @@ def check_credential(target, label=''):
 
 
 def validate_profile(value):
+    if isinstance(value, dict):  # profiles saved while routes still had rate limits
+        value = {k: v for k, v in value.items() if k not in ('rpm', 'tpm')}
     if not isinstance(value, dict) or set(value) - FIELDS - VERTEX_FIELDS or FIELDS - set(value):
         raise ValueError('profile: missing or unknown fields')
     p = deepcopy(value)
@@ -185,10 +187,6 @@ def validate_profile(value):
         raise ValueError(f'code: "{p["code"]}" is reserved')
     p['name'] = p['name'].strip()
     p['reporting_start_date'] = date.fromisoformat(str(p['reporting_start_date'])).isoformat()
-    # None = no Gateway-side limit; the provider's own API quota still applies upstream.
-    for field in ('rpm', 'tpm'):
-        if p[field] is not None and (type(p[field]) is not int or p[field] <= 0):
-            raise ValueError(f'{field}: must be a positive integer or empty')
     if p['quota_response_mode'] not in ('chat', 'batch'):
         raise ValueError('quota_response_mode: choose chat or batch')
     models = p['models']
@@ -265,7 +263,6 @@ def render_routes(original, profiles, ownership):
                 params = {'model': model['upstream'], 'api_key': 'os.environ/' + secret_ref}
                 if auth == 'vertex_express':
                     params['api_base'] = VERTEX_EXPRESS_BASE
-            params.update({f: p[f] for f in ('rpm', 'tpm') if p[f] is not None})
             params['tags'] = [p['code']]
             unmanaged.append({'model_name': model['alias'], 'litellm_params': params,
                               'model_info': {'id': rid}})

@@ -10,12 +10,12 @@ from backend.connection_config import (validate_profile, render_routes, render_r
 def profile(code='support-helper'):
     return {'code':code,'name':'Support','user_mode':'single','reporting_start_date':'2026-09-26',
             'active':True,'secret_ref':'KEY_MANAGED_TEST','models':[{'alias':'test','upstream':'gemini/test'}],
-            'rpm':15,'tpm':1000,'budget':{'mode':'finite','usd':10},'quota_response_mode':'batch'}
+            'budget':{'mode':'finite','usd':10},'quota_response_mode':'batch'}
 
 
 class ConfigTests(unittest.TestCase):
     def test_reject_invalid_fields(self):
-        for name,value in [('rpm',True),('tpm',0),('secret_ref','../../file'),
+        for name,value in [('secret_ref','../../file'),
                            ('quota_response_mode','single'),('budget',{'mode':'finite','usd':float('nan')})]:
             with self.subTest(name=name):
                 p=profile(); p[name]=value
@@ -23,13 +23,13 @@ class ConfigTests(unittest.TestCase):
         p=profile(); p['models'][0]['alias']='*'
         with self.assertRaises(ValueError): validate_profile(p)
 
-    def test_empty_rate_limit_omitted_from_route(self):
-        p=profile(); p['rpm']=None
-        p=validate_profile(p)
-        result,_=render_routes({'model_list':[],'router_settings':{'enable_tag_filtering':True}},[p],[])
-        params=result['model_list'][0]['litellm_params']
-        self.assertNotIn('rpm',params)
-        self.assertEqual(params['tpm'],1000)
+    def test_rate_limits_are_accepted_from_old_profiles_and_never_rendered(self):
+        for old in ({}, {'rpm':2000,'tpm':None}):
+            with self.subTest(old=old):
+                p=validate_profile({**profile(),**old})
+                self.assertFalse({'rpm','tpm'} & set(p))
+                result,_=render_routes({'model_list':[],'router_settings':{'enable_tag_filtering':True}},[p],[])
+                self.assertFalse({'rpm','tpm'} & set(result['model_list'][0]['litellm_params']))
 
     def test_zero_and_unlimited_are_distinct(self):
         p=profile(); p['budget']['usd']=0
@@ -206,7 +206,7 @@ def two_route_profile(**entry):
     own.update(entry)
     return {'code': 'two-routes', 'name': 'Two routes', 'user_mode': 'single',
             'reporting_start_date': '2026-12-30', 'active': True, 'secret_ref': 'KEY_MANAGED_' + 'A' * 16,
-            'rpm': None, 'tpm': None, 'quota_response_mode': 'batch', 'budget': {'mode': 'unlimited'},
+            'quota_response_mode': 'batch', 'budget': {'mode': 'unlimited'},
             'models': [{'alias': 'studio', 'upstream': 'gemini/gemini-3.5-flash-lite'},
                        {'alias': 'vertex', 'upstream': 'vertex_ai/gemini-3.5-flash-lite', **own}]}
 

@@ -290,8 +290,6 @@ không được phép gọi ra ngoài. Quên bước này là **bench không lê
   litellm_params:
     model: <tên upstream thật>
     api_key: os.environ/KEY_<MÃ_AGENT>
-    rpm: 15
-    tpm: 1000000
     tags: ["<mã agent>"]
 ```
 
@@ -313,7 +311,6 @@ Bốn điều phải nhớ:
 - Kiểm `enable_tag_filtering: true` còn trong `router_settings`. Mặc định của LiteLLM là
   **tắt**; khi tắt thì `tags` bị bỏ qua hoàn toàn, im lặng: request vẫn 200, token vẫn đúng,
   chỉ **khoá project là chọn gần như ngẫu nhiên**.
-- Đặt `rpm` / `tpm` cho tuyến mới. Hạn mức này dùng chung qua Redis nên hai instance đếm chung.
 
 > **Muốn agent gọi bằng một tên model cũ thì khai TUYẾN THẬT mang tên đó, đừng dùng
 > `model_group_alias`.** Bí danh nhóm được giải **trước** và ghi đè `model`, nên tuyến thật sẽ
@@ -505,7 +502,7 @@ Dựng một lần, dùng chung cho mọi agent. Nối agent mới **không** ph
 
 | Thành phần | Vai trò |
 |---|---|
-| Redis primary + replica + 3 Sentinel | giữ bộ đếm `rpm`/`tpm` dùng chung và cache khoá cho cả hai instance |
+| Redis primary + replica + 3 Sentinel | giữ bộ đếm mức dùng cho định tuyến và cache khoá cho cả hai instance |
 | `gateway-lb` (nginx) | cân bằng tải, chặn đường, kết thúc TLS |
 | Chứng chỉ TLS trong `docker/gateway/tls/` | `.crt`/`.key` **không lên git**, xem README trong thư mục đó |
 | `gateway-db-init`, `gateway-readonly-init` | tạo database `litellm` và vai chỉ-đọc |
