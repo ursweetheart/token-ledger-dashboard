@@ -17,6 +17,7 @@ tag định danh của khoá mà mọi lượt gọi vẫn trả 200 (xem tests/
 """
 import io
 import os
+import threading
 import unittest
 import urllib.error
 import urllib.request
@@ -126,6 +127,35 @@ class WorkerQuotaTests(unittest.TestCase):
         result = worker.quota_top_up('dms-feedback-drill', 10, 'dashboard')
         self.assertEqual(result['metadata'][gateway.QUOTA_FIELD], 50.0)
         self.assertEqual(result['metadata']['tags'], ['dms-feedback'])
+
+    def test_two_top_ups_at_the_same_time_both_count(self):
+        both_read = threading.Barrier(2)
+
+        class SlowGateway(FakeGateway):
+            def key(self, alias):
+                found = dict(super().key(alias))
+                try:
+                    both_read.wait(0.3)  # unlocked writers meet here with the same old number
+                except threading.BrokenBarrierError:
+                    pass
+                return found
+
+            def call(self, path, data=None, key=None, query=None):
+                if path == '/key/update':
+                    self.keys[data['key_alias']] = {**self.keys[data['key_alias']], 'metadata': data['metadata']}
+                return super().call(path, data, key, query)
+
+        worker = Worker.__new__(Worker)
+        worker.gateways = [SlowGateway([SIBLING])]
+        admins = [threading.Thread(target=worker.quota_top_up, args=('dms-feedback-drill', 10, by))
+                  for by in ('first', 'second')]
+        for admin in admins:
+            admin.start()
+        for admin in admins:
+            admin.join()
+        metadata = worker.gateways[0].keys['dms-feedback-drill']['metadata']
+        self.assertEqual(metadata[gateway.QUOTA_FIELD], 60.0)
+        self.assertEqual({entry['by'] for entry in metadata[gateway.LOG_FIELD]}, {'first', 'second'})
 
     def test_a_top_up_with_no_budget_yet_starts_from_zero(self):
         worker, gw = worker_with(TAGGED)

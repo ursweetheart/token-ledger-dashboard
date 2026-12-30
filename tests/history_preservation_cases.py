@@ -232,6 +232,69 @@ def test_call_log_blocks_come_from_the_timestamp(db):
     assert sorted(c for (c,) in one(cn, "SELECT call_id FROM fact_call")) == ["x", "y", "z"]
 
 
+# ---- directory ----------------------------------------------------------------------
+
+@pytest.fixture
+def directory(db, tmp_path, monkeypatch):
+    """load(usernames) runs the real load_org on a tiny organisation; state() reads dim_user."""
+    dsn, cn = db
+    import runpy
+    import shutil
+    # load_org looks for data/ next to itself, so it runs from a copy that has its own data/.
+    script = tmp_path / "db" / "load_org.py"
+    script.parent.mkdir()
+    shutil.copy(ROOT / "db" / "load_org.py", script)
+    ralli, contract = (tmp_path / "data" / "raw_web" / app / "2026-01-01" for app in ("ralli", "tla-hd"))
+
+    def write(folder, **files):
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, content in files.items():
+            (folder / (name.replace("__", "-") + ".json")).write_text(json.dumps(content), encoding="utf-8")
+
+    def load(usernames):
+        write(ralli, units={"data": [{"id": f"r{i}", "name": n} for i, n in enumerate(
+                  ["Toàn công ty", "Tổng công ty Rạng Đông", "C4LED", "PBH1", "PBH2", "PBH3"])]},  # vi-ok: names the loader requires
+              users__list=[{"id": f"id-{u}", "username": u, "unit_id": "r3"} for u in usernames])
+        (ralli / "db-token_usage-raw.json").write_text("[]")
+        write(contract, units__tree={"tree": [{"id": f"c{i}", "name": n} for i, n in enumerate(
+                  ["TT C4LED", "Phòng BH1", "Phòng BH2", "Phòng BH3"])]},  # vi-ok: names the loader requires
+              units__members=[], token__usage__year={}, token__usage__filter__options={},
+              usage__day__user__model={"rows": []})
+        monkeypatch.setattr(sys, "argv", ["load_org", "--db", dsn])
+        runpy.run_path(str(script), run_name="__main__")
+
+    def state():
+        return {name: (found_in, account) for name, found_in, account in one(
+            cn, "SELECT username, found_in, account_id FROM dim_user WHERE NOT is_technical")}
+
+    return load, state
+
+
+def test_a_person_who_left_keeps_the_account_but_leaves_the_directory(directory):
+    load, state = directory
+    load(["an", "binh"])
+    before = state()
+    load(["an"])
+    assert state() == {"an": before["an"], "binh": ("log", before["binh"][1])}
+    load(["an", "binh"])
+    assert state() == before
+
+
+def test_a_person_who_left_is_listed_only_while_they_have_usage(db, directory):
+    _, cn = db
+    load, state = directory
+    load(["an", "binh"])
+    load(["an"])
+    sys.path.insert(0, str(ROOT))
+    from backend import store
+    assert [a["username"] for a in store.accounts(cn)] == ["an"]
+    with cn.cursor() as c:
+        c.execute("INSERT INTO fact_usage_daily (day, agent_id, account_id, model_id, source, total_tokens)"
+                  " VALUES ('2026-01-01', 8, %s, 1, 'app', 5)", (state()["binh"][1],))
+    cn.commit()
+    assert [a["username"] for a in store.accounts(cn)] == ["an", "binh"]
+
+
 # ---- rebuild ------------------------------------------------------------------------
 
 def test_rebuild_twice_keeps_history_and_prices(db):
