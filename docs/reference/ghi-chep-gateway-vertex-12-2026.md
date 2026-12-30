@@ -115,9 +115,10 @@ diện, không đụng vào tuyến đang chạy. Giai đoạn này chỉ **thê
 ## Khi đưa lên server
 
 - Nâng database lên migration `019` (`main` đang ở `017`). Sao lưu trước.
-- Sau migration, chạy **một lần** `python db/load_gateway.py --full`. Migration đoán đường của lượt gọi
+- Sau migration, chạy **một lần** `python db/load_gateway.py --routes-only`. Migration đoán đường của lượt gọi
   cũ theo tiền tố tên model, nên lượt Vertex express cũ (cũng mang `gemini/`) bị ghi thành `ai_studio`;
-  lệnh này đọc lại sổ Gateway và ghi đúng.
+  lệnh này đọc lại sổ Gateway và chỉ sửa nhãn đường. Không dùng `--full` cho việc này: `--full` còn
+  ghi lại phòng ban của các lượt cũ theo phòng hiện tại của tài khoản.
 - `docker/gateway/config.gateway.yaml` và `config/gateway-agents.yaml` sửa trên máy thử **không** nằm
   trong PR, để tránh xung đột với cấu hình trên server. Vì vậy:
   - tuyến viết tay trên server vẫn còn `rpm`/`tpm`, phải gỡ tại chỗ;

@@ -10,7 +10,7 @@ def upgrade():
     op.execute('ALTER TABLE fact_call ADD COLUMN provider_route TEXT')
     # Successful gateway rows carry the upstream name, not an alias, so its prefix is safe.
     # A Vertex express call also starts with `gemini/` and is labelled ai_studio here: only the
-    # Gateway ledger knows its endpoint. `db/load_gateway.py --full` afterwards corrects those rows.
+    # Gateway ledger knows its endpoint. `db/load_gateway.py --routes-only` afterwards corrects those rows.
     op.execute("UPDATE fact_call SET provider_route = CASE split_part(raw_model, '/', 1) "
                "WHEN 'vertex_ai' THEN 'vertex' ELSE 'ai_studio' END "
                "WHERE source = 'gateway' AND outcome = 'success' "

@@ -295,6 +295,31 @@ def test_a_person_who_left_is_listed_only_while_they_have_usage(db, directory):
     assert [a["username"] for a in store.accounts(cn)] == ["an", "binh"]
 
 
+# ---- provider route -----------------------------------------------------------------
+
+def test_routes_only_relabels_vertex_calls_and_nothing_else(db, monkeypatch):
+    dsn, cn = db
+    sys.path.insert(0, str(ROOT))
+    from db import load_gateway
+    with cn.cursor() as c:
+        for call in ("express", "studio"):
+            c.execute("INSERT INTO fact_call (call_id, agent_id, ts_raw, tz_confirmed, source, total_tokens, provider_route)"
+                      " SELECT %s, MIN(agent_id), '2026-01-01', true, 'gateway', 1, 'ai_studio' FROM dim_agent",
+                      (call,))
+    cn.commit()
+    before = one(cn, "SELECT to_jsonb(f) - 'provider_route' FROM fact_call f ORDER BY call_id")
+    monkeypatch.setattr(load_gateway, "read_ledger",
+                        lambda gw, since: [("express", "vertex"), ("studio", "ai_studio"), ("unknown", "vertex")])
+    routes = "SELECT call_id, provider_route FROM fact_call ORDER BY call_id"
+    args = ["--db", dsn, "--gateway-db", dsn, "--routes-only"]
+
+    assert load_gateway.main(args + ["--dry-run"]) == 0
+    assert one(cn, routes) == [("express", "ai_studio"), ("studio", "ai_studio")]
+    assert load_gateway.main(args) == 0
+    assert one(cn, routes) == [("express", "vertex"), ("studio", "ai_studio")]
+    assert one(cn, "SELECT to_jsonb(f) - 'provider_route' FROM fact_call f ORDER BY call_id") == before
+
+
 # ---- rebuild ------------------------------------------------------------------------
 
 def test_rebuild_twice_keeps_history_and_prices(db):

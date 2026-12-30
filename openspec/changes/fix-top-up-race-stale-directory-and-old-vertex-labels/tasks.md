@@ -19,4 +19,4 @@
 ## 4. Nghiệm thu
 
 - [ ] 4.1 CI xanh, gồm `tests/connection_admin_cases.py` (cần hai Gateway thử, chưa chạy được ở máy cục bộ)
-- [ ] 4.2 Khi triển khai: chạy `--full` một lần, rồi xem dòng CRM – Vertex trên bảng "Theo đường provider"
+- [ ] 4.2 Khi triển khai: chạy `--routes-only` một lần, rồi xem dòng CRM – Vertex trên bảng "Theo đường provider"

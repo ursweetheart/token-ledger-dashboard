@@ -13,7 +13,7 @@ Review nhánh `Tuan-develop` ngày 30/12/2026, thử trên bản sao database th
 - Worker đọc, cộng và ghi hạn mức của khoá theo từng người một.
 - Nạp danh bạ chuyển người không còn trong file sang `found_in = 'log'`. Tài khoản, mã tài khoản và số liệu cũ giữ nguyên.
 - `/api/accounts` chỉ trả người còn trong danh bạ hoặc có số liệu sử dụng, như trước khi `load_org` thôi xoá bảng.
-- Các bước triển khai có thêm một lần `db/load_gateway.py --full` sau migration `019`, để đọc lại đường đi từ sổ Gateway.
+- Các bước triển khai có thêm một lần `db/load_gateway.py --routes-only` sau migration `019`, để đọc lại đường đi từ sổ Gateway.
 
 ## Capabilities
 
