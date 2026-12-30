@@ -5,7 +5,7 @@ import json
 import uuid
 import psycopg2
 from psycopg2.extras import Json, RealDictCursor
-from .connection_config import Conflict, digest, validate_profile
+from .connection_config import Conflict, digest, validate_profile, adds_routes
 
 
 class ConnectionStore:
@@ -59,7 +59,10 @@ class ConnectionStore:
                         'FROM dim_agent g LEFT JOIN gateway_agent_registry r ON r.agent_id=g.agent_id '
                         'WHERE g.code=%s', (p['code'],))
             registry = cur.fetchone()
-            if registry:
+            if adds_routes(p):
+                if not registry or registry['user_mode'] is not None:
+                    raise ValueError('Routes can only be added to an existing legacy agent')
+            elif registry:
                 if registry['user_mode'] is None:
                     raise ValueError('Legacy agent is read-only')
                 if (registry['user_mode'] != p['user_mode'] or
@@ -97,12 +100,14 @@ class ConnectionStore:
                 if old['request_hash'] != fingerprint:
                     raise Conflict('Idempotency key already belongs to another request')
                 return dict(old)
-            cur.execute('SELECT revision,applied_revision FROM gateway_connection_profile WHERE code=%s FOR UPDATE', (code,))
+            cur.execute('SELECT revision,applied_revision,draft FROM gateway_connection_profile WHERE code=%s FOR UPDATE', (code,))
             p = cur.fetchone()
             if not p:
                 raise KeyError(code)
             if type(revision) is not int or p['revision'] != revision:
                 raise Conflict('Profile revision changed')
+            if adds_routes(p['draft']) and (kind in {'issue','revoke','budget'} or 'external_request_id' in payload):
+                raise ValueError('Not available for added routes: the agent keeps its own keys')
             if kind in {'issue','verify'} and p['applied_revision'] != revision:
                 raise Conflict('Apply this revision before issuing or testing keys')
             if kind == 'issue':

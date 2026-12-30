@@ -1,5 +1,6 @@
 """Opt-in dependency-backed behavioral tests for connection rendering and budgets."""
 import copy
+import re
 import unittest
 import pytest
 from backend.connection_config import (validate_profile, render_routes, render_registry,
@@ -238,3 +239,40 @@ def test_wildcard_only_credentials_each_need_a_test_model():
         verification_plan(p, 'gemini/a', catalog)
     assert verification_plan(p, 'gemini/a, vertex_ai/b', catalog) == [
         ('gemini/a', 'gemini/*'), ('vertex_ai/b', 'vertex_ai/*')]
+
+class AddedRoutesTests(unittest.TestCase):
+    ENTRY = {'alias': 'dms-vertex', 'upstream': 'vertex_ai/m', 'auth_type': 'vertex_sa',
+             'secret_ref': 'VSA_' + 'B' * 16, 'vertex_project': 'demo-project'}
+    BASE = {'router_settings': {'enable_tag_filtering': True}, 'model_list': [
+        {'model_name': 'gemini/*', 'litellm_params': {'model': 'gemini/*', 'tags': ['dms-feedback']}},
+        {'model_name': 'shared', 'litellm_params': {'model': 'gemini/s'}},
+        {'model_name': 'other', 'litellm_params': {'model': 'gemini/o', 'tags': ['crm']}}]}
+
+    def added(self, **entry):
+        return validate_profile({'code': 'dms-feedback', 'mode': 'add_routes', 'models': [{**self.ENTRY, **entry}]})
+
+    def test_each_added_route_needs_its_own_credential(self):
+        for models in ([{'alias': 'a', 'upstream': 'gemini/m'}], [{**self.ENTRY, 'upstream': 'gemini/m'}]):
+            with self.assertRaises(ValueError):
+                validate_profile({'code': 'dms-feedback', 'mode': 'add_routes', 'models': models})
+
+    def test_names_that_touch_a_reachable_route_are_refused(self):
+        for alias, upstream, hit in [('gemini/dms-vertex', 'vertex_ai/m', 'gemini/*'),
+                                     ('shared', 'vertex_ai/m', 'shared')]:
+            with self.subTest(alias=alias):
+                with self.assertRaisesRegex(Conflict, 'overlaps.*' + re.escape(hit)):
+                    render_routes(self.BASE, [self.added(alias=alias, upstream=upstream)], [])
+        render_routes(self.BASE, [self.added(alias='other')], [])  # another agent's name is separated by tag
+
+    def test_add_and_remove_leave_hand_written_routes_alone(self):
+        result, owned = render_routes(self.BASE, [self.added()], [])
+        self.assertEqual(result['model_list'][:3], self.BASE['model_list'])
+        self.assertEqual(result['model_list'][3]['litellm_params']['tags'], ['dms-feedback'])
+        removed, _ = render_routes(result, [validate_profile(
+            {'code': 'dms-feedback', 'mode': 'add_routes', 'models': []})], owned)
+        self.assertEqual(removed['model_list'], self.BASE['model_list'])
+
+    def test_registry_is_not_touched(self):
+        registry = {'version': 1, 'agents': []}
+        self.assertEqual(render_registry(registry, [self.added()])['agents'], [])
+

@@ -562,3 +562,28 @@ def test_each_call_records_its_provider_route(database, monkeypatch):
         cn.close()
     assert {r["route"]: r["calls"] for r in routes} == {"vertex": 2, "ai_studio": 1, "anthropic": 1, "unknown": 1}
     assert sum(r["total_tokens"] for r in routes) == 150
+
+
+def test_added_routes_need_a_legacy_agent_and_do_not_block_bulk_loads(database):
+    from backend.connection_store import ConnectionStore
+    from db import gateway_registry
+    query(database, """INSERT INTO dim_agent VALUES
+        (41,'legacy','Legacy',NULL,false,NULL,'2026-08-01',NULL,true,false)""")
+    store = ConnectionStore(database)
+    added = {'code': 'legacy', 'mode': 'add_routes',
+             'models': [{'alias': 'v', 'upstream': 'gemini/m', 'secret_ref': 'KEY_MANAGED_A'}]}
+    with pytest.raises(ValueError, match='legacy agent'):
+        store.save({**added, 'code': 'nobody'}, 0, 'admin')
+    store.save(added, 0, 'admin')
+    with pytest.raises(ValueError, match='keeps its own keys'):
+        store.enqueue('legacy', 'issue', 1, 'idempotency-1', 'admin', {})
+    cn, _ = connect.open_db(database)
+    try:
+        gateway_registry.guard_legacy(cn)  # not refused
+        query(database, """INSERT INTO gateway_connection_profile(code,revision,draft)
+                           VALUES ('full',1,'{"code":"full"}')""")
+        cn.commit()
+        with pytest.raises(RuntimeError, match='Bulk reload refused'):
+            gateway_registry.guard_legacy(cn)
+    finally:
+        cn.close()

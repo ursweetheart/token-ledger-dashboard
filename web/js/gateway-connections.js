@@ -17,9 +17,12 @@
     'Preview expired; review a fresh preview': 'Bản xem trước đã cũ. Hãy xem lại bản mới.',
     'Apply this revision before issuing or testing keys': 'Hãy áp dụng bản này trước khi sinh hoặc kiểm tra key.',
     'Another deployment operation is running': 'Đang có một thao tác triển khai khác chạy. Đợi xong rồi thử lại.',
+    'models.alias: a provider wildcard alias must equal its upstream': 'Tên chứa * phải giống hệt model provider, ví dụ vertex_ai/* và vertex_ai/*.',
     'Deployment recovery is required': 'Lần áp dụng trước bị lỗi. Bấm "Phục hồi thao tác bị lỗi" trước.'
   };
   var credential = '', credentialOrigin = '', selected = null, preview = null, poll = null, drift = null;
+  // `adding` is set while the form only adds routes to an agent the tab does not own.
+  var adding = null, legacyAgents = [], agentInfo = null;
   // Form has edits not yet saved as a draft revision. Code that writes a form field
   // (import-secret, add/remove model) must set it too: programmatic writes fire no `input`.
   var dirty = false;
@@ -27,10 +30,20 @@
   if (!root) return;
   function el(id) { return document.getElementById('connection-' + id); }
   // The box is sticky (see CSS) so it stays visible while the page scrolls: never scroll for it.
-  function message(text, isError) {
-    var box = el('message');
-    box.textContent = /drift/.test(text) ? text + ' — Bấm "So sánh với bản trước đó" để xem và chấp nhận.' : text;
-    box.classList.toggle('is-error', !!isError);
+  // Floating notice. `kind`: true/'error' stays until closed, 'busy' until replaced, the rest fade.
+  var toastTimer = null;
+  function message(text, kind) {
+    var box = el('message'), error = kind === true || kind === 'error';
+    clearTimeout(toastTimer);
+    var body = document.createElement('span');
+    body.textContent = /drift/.test(text) ? text + ' — Bấm "So sánh với bản trước đó" để xem và chấp nhận.' : text;
+    var close = document.createElement('button'); close.type = 'button'; close.textContent = '×';
+    close.setAttribute('aria-label', 'Đóng thông báo');
+    close.addEventListener('click', function () { box.replaceChildren(); });
+    box.replaceChildren(body, close);
+    box.classList.toggle('is-error', error);
+    box.classList.toggle('is-ok', kind === 'ok');
+    if (!error && kind !== 'busy') toastTimer = global.setTimeout(function () { box.replaceChildren(); }, 8000);
   }
   // Inconclusive is not a failure: missing evidence does not prove the route wrong.
   function mark(value) {
@@ -53,13 +66,14 @@
   function status(record) {
     var lines = [];
     if (record.draft) {
-      lines.push(record.draft.name + ' (' + record.code + ')');
+      lines.push((record.draft.name || (adding && adding.name)) + ' (' + record.code + ')');
       lines.push('Bản nháp: ' + record.revision + ' · Đã áp dụng: ' + (record.applied_revision || 'Chưa áp dụng'));
+      var managed = record.draft.mode !== 'add_routes';
       (record.keys || []).forEach(function (key) {
         lines.push('Key: ' + key.key_alias + ' · ' + key.status + ' · Hạn mức: ' +
           (key.budget.mode === 'unlimited' ? 'Không giới hạn' : key.budget.usd + ' USD'));
       });
-      if (!(record.keys || []).length) lines.push('Chưa cấp Virtual Key.');
+      if (managed && !(record.keys || []).length) lines.push('Chưa cấp Virtual Key.');
       if (record.operations && record.operations.length) record = record.operations[0];
       else lines.push('Chưa có thao tác áp dụng hoặc bằng chứng kết nối.');
     }
@@ -78,7 +92,7 @@
   }
   function clearKey() { el('issued-key').value = ''; el('key-once').hidden = true; }
   function logout() {
-    credential = ''; credentialOrigin = ''; selected = null; preview = null; drift = null;
+    credential = ''; credentialOrigin = ''; selected = null; preview = null; drift = null; adding = null; agentInfo = null;
     clearTimeout(poll); clearKey(); el('workspace').hidden = true;
     el('provider-key').value = ''; el('test').elements.virtual_key.value = '';
     el('status').textContent = ''; el('preview-summary').textContent = ''; el('preview-result').textContent = '';
@@ -158,6 +172,7 @@
   function switchAuth() {
     ['secret_ref','alias','upstream','vertex_project'].forEach(function (name) { field(name).value = ''; });
     field('vertex_location').value = 'global';
+    mirrorWildcard(field('alias'), field('upstream'));
     el('provider-key').value = ''; el('vertex-file').value = ''; el('vertex-identity').textContent = '';
     // Rows with their own credential do not depend on the profile's type.
     el('extra-models').querySelectorAll('.connection-extra-model').forEach(function (group) {
@@ -183,7 +198,7 @@
       el('vertex-identity').textContent = identity;
     }
     invalidate();
-    message('Đã lưu file key; bấm "4. Lưu thành bản nháp & xem lại" để lưu và xem trước.');
+    message('Đã lưu file key; bấm "4. Lưu thành bản nháp & xem lại" để lưu và xem trước.', 'ok');
   }
   async function loadCatalog() {
     var result = null;
@@ -201,6 +216,7 @@
     return { mode: 'finite', usd: amount };
   }
   function input() {
+    if (adding) return { code: adding.code, mode: 'add_routes', models: [] };  // save() appends the rows
     var p = { code: field('code').value, name: field('name').value,
       user_mode: field('user_mode').value, reporting_start_date: field('reporting_start_date').value,
       active: field('active').checked, secret_ref: field('secret_ref').value,
@@ -212,6 +228,21 @@
     if (auth !== 'api_key') p.auth_type = auth;
     if (auth === 'vertex_sa') { p.vertex_project = field('vertex_project').value; p.vertex_location = field('vertex_location').value || 'global'; }
     return p;
+  }
+  // A `provider/*` route is called by the model's own name, so the name is not the admin's to choose.
+  function mirrorWildcard(alias, upstream) {
+    var wild = upstream.value.slice(-2) === '/*';
+    if (wild) alias.value = upstream.value;
+    else if (alias.readOnly) alias.value = '';
+    alias.readOnly = wild;
+    alias.title = wild ? 'Tuyến provider/*: agent gửi đúng tên model, ví dụ provider/tên-model.' : '';
+  }
+  var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>';
+  function trashButton(label, action) {
+    var node = document.createElement('button'); node.type = 'button'; node.className = 'connection-trash';
+    node.title = label; node.setAttribute('aria-label', label); node.innerHTML = TRASH;
+    node.addEventListener('click', action);
+    return node;
   }
   var modelLists = 0;
   function addModel(model) {
@@ -226,11 +257,17 @@
     function button(text) {
       var node = document.createElement('button'); node.type = 'button'; node.className = 'btn btn-secondary'; node.textContent = text; return node;
     }
-    var alias = add('Model alias bổ sung', input(), 'alias'), upstream = add('Model provider bổ sung', input(), 'upstream');
+    var alias = add(adding ? 'Tên tuyến mới (agent gửi tên này)' : 'Model alias bổ sung', input(), 'alias'),
+      upstream = add(adding ? 'Model cho phép (agent gửi đúng tên này)' : 'Model provider bổ sung', input(), 'upstream');
+    // An added route is called by the model's own name; only a saved route named otherwise keeps a name box.
+    var sameName = !!adding && (!model || model.alias === model.upstream);
+    alias.parentNode.hidden = sameName;
+    function syncName() { if (sameName) alias.value = upstream.value; else mirrorWildcard(alias, upstream); }
     var list = document.createElement('datalist'); list.id = 'connection-model-options-' + (++modelLists);
     group.appendChild(list); upstream.setAttribute('list', list.id); alias.required = upstream.required = true;
     var auth = add('Kiểu xác thực của model này', document.createElement('select'), 'auth_type');
     [['', 'Như model đầu'], ['api_key', 'API key'], ['vertex_express', 'Vertex express (API key)'], ['vertex_sa', 'Vertex service account (file)']]
+      .slice(adding ? 1 : 0)  // an added route has no "first model" to borrow from
       .forEach(function (o) { auth.add(new Option(o[1], o[0])); });
     var own = document.createElement('div'); own.className = 'connection-extra-fields'; group.appendChild(own);
     var ref = add('Tham chiếu khoá của model này', input(), 'secret_ref', own); ref.placeholder = 'KEY_MANAGED_…';
@@ -251,11 +288,17 @@
     };
     auth.addEventListener('change', function () {
       ref.value = project.value = secret.value = ''; location.value = 'global'; identity.textContent = '';
+      // A service account file only reaches Vertex: offer all of it, the admin may narrow it.
+      if (sameName) {
+        if (auth.value === 'vertex_sa' && !upstream.value) upstream.value = 'vertex_ai/*';
+        else if (auth.value !== 'vertex_sa' && upstream.value === 'vertex_ai/*') upstream.value = '';
+        syncName();
+      }
       group.showAuth(); invalidate();
     });
     store.addEventListener('click', async function () {
       var value = secret.value; secret.value = ''; store.disabled = true;
-      try { ref.value = (await request('/secrets', { value: value })).secret_ref; invalidate(); message('Đã lưu secret cho model này.'); }
+      try { ref.value = (await request('/secrets', { value: value })).secret_ref; invalidate(); message('Đã lưu secret cho model này.', 'ok'); }
       catch (error) { message(error.message, true); }
       finally { store.disabled = false; }
     });
@@ -265,14 +308,18 @@
         await uploadKey(picked, function (result, who) { ref.value = result.secret_ref; project.value = result.project_id; identity.textContent = who; });
       } catch (error) { message(error.message, true); }
     });
-    var remove = button('Bỏ model');
-    remove.addEventListener('click',function () { group.remove(); invalidate(); });
+    function drop() { group.remove(); invalidate(); }
+    var remove = adding ? trashButton('Bỏ tuyến', drop) : button('Bỏ model');
+    if (!adding) remove.addEventListener('click', drop);
+    group.dataset.savedName = (model && model.alias) || '';
     group.appendChild(remove); el('extra-models').appendChild(group);
     var m = model || {};
     alias.value = m.alias || ''; upstream.value = m.upstream || '';
-    auth.value = m.secret_ref ? m.auth_type || 'api_key' : '';
+    auth.value = m.secret_ref ? m.auth_type || 'api_key' : adding ? 'api_key' : '';
     ref.value = m.secret_ref || ''; project.value = m.vertex_project || ''; location.value = m.vertex_location || 'global';
     identity.textContent = identities[m.secret_ref] || '';
+    upstream.addEventListener('input', syncName);
+    syncName();
     group.showAuth();
   }
   function readModel(group) {
@@ -296,12 +343,92 @@
     // One active key leaves nothing to choose; with two or more the person must pick (no wrong-key mistakes).
     if (active.length === 1) el('key-select').selectedIndex = 1;
   }
-  function fill(profile) {
+  function setMode(agent) {
+    adding = agent; agentInfo = null;
+    root.querySelectorAll('[data-full-only]').forEach(function (node) {
+      node.hidden = !!agent;
+      // Disabled fields are skipped by form validation; hidden ones are not.
+      node.querySelectorAll('input, select').forEach(function (control) { control.disabled = !!agent; });
+    });
+    root.querySelectorAll('[data-add-only]').forEach(function (node) { node.hidden = !agent; });
+    el('form').classList.toggle('is-adding', !!agent);
+    el('add-model').textContent = agent ? 'Thêm tuyến' : 'Thêm model';
+    el('agent-routes').tBodies[0].replaceChildren(); el('agent-keys').replaceChildren();
+  }
+  var PATHS = { vertex: 'Vertex', ai_studio: 'Google AI Studio' };
+  // Same rule as the worker: an empty list or a matching pattern already allows the name.
+  function allows(models, name) {
+    return !models.length || models.some(function (m) {
+      return m === '*' || m === 'all-proxy-models' || (m.slice(-1) === '*' ? name.indexOf(m.slice(0, -1)) === 0 : m === name);
+    });
+  }
+  function renderAgent() {
+    el('agent-routes').tBodies[0].replaceChildren.apply(el('agent-routes').tBodies[0], agentInfo.routes.map(function (r) {
+      var row = document.createElement('tr');
+      [r.name, r.upstream, PATHS[r.path] || r.path, r.added ? 'Thêm từ trang này' : 'Cấu hình sẵn (chỉ xem)', ''].forEach(function (text) {
+        var cell = document.createElement('td'); cell.textContent = text; row.appendChild(cell);
+      });
+      if (!r.added) return row;
+      var group = Array.prototype.filter.call(el('extra-models').children, function (g) { return g.dataset.savedName === r.name; })[0];
+      function dropped() { row.className = 'is-removed'; row.cells[3].textContent = 'Sẽ gỡ khi áp dụng'; row.cells[4].replaceChildren(); }
+      if (!group) { dropped(); return row; }
+      group.querySelector('.connection-trash').hidden = true;  // its bin is in this row
+      row.cells[4].appendChild(trashButton('Gỡ tuyến ' + r.name, function () {
+        group.remove(); invalidate(); dropped();
+        message('Đã bỏ ' + r.name + ' khỏi bản nháp. Lưu và áp dụng thì tuyến mới được gỡ.');
+      }));
+      return row;
+    }));
+    var box = el('agent-keys'), applied = (selected && selected.applied && selected.applied.models) || [];
+    box.replaceChildren();
+    function line(text) { var p = document.createElement('p'); p.textContent = text; box.appendChild(p); return p; }
+    if (!agentInfo.keys.length) line('Không có key đang hoạt động nào mang tag của agent này.');
+    agentInfo.keys.forEach(function (key) {
+      var row = line((key.key_alias || '(key không tên)') + ': ' + (applied.length ? '' : 'chưa có tuyến mới nào được áp dụng.'));
+      applied.forEach(function (m) {
+        if (allows(key.models, m.alias)) { row.append(' ✅ gọi được ' + m.alias); return; }
+        if (!key.key_alias) { row.append(' ➖ chưa gọi được ' + m.alias + ' (sửa key tại Gateway)'); return; }
+        var button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-secondary';
+        button.textContent = 'Cho phép ' + m.alias;
+        button.addEventListener('click', async function () {
+          if (!global.confirm('Thêm tên ' + m.alias + ' vào key ' + key.key_alias + '? Phần khác của key giữ nguyên.')) return;
+          button.disabled = true;
+          try {
+            await request(requireProfile() + '/keys/models', { key_alias: key.key_alias, model: m.alias, confirm: true });
+            await loadAgent(); message('Đã thêm ' + m.alias + ' vào key ' + key.key_alias + '.', 'ok');
+          } catch (error) { button.disabled = false; message(error.message, true); }
+        });
+        row.append(' ', button);
+      });
+    });
+  }
+  async function loadAgent() {
+    var agent = adding, info = await request('/agents/' + encodeURIComponent(agent.code));
+    if (adding !== agent) return;  // another agent was chosen meanwhile
+    agentInfo = info; renderAgent();
+  }
+  // `add:<code>` picks an agent to add routes to; anything else is a tab-owned profile.
+  async function choose(value) {
+    el('select').value = value;
+    if (value.indexOf('add:') !== 0) { fill(value ? await request('/' + encodeURIComponent(value)) : null); return; }
+    var code = value.slice(4), option = el('select').selectedOptions[0];
+    var agent = legacyAgents.filter(function (a) { return a.code === code; })[0];
+    fill(option.dataset.saved ? await request('/' + encodeURIComponent(code)) : null, agent);
+    await loadAgent();
+  }
+  function fill(profile, agent) {
+    setMode(agent || null);
     selected = profile; preview = null; el('apply').disabled = true; clearKey();
     el('preview-summary').textContent = ''; el('preview-result').textContent = ''; el('template').textContent = '';
     el('form').reset(); el('vertex-identity').textContent = ''; showAuth();
+    mirrorWildcard(field('alias'), field('upstream'));
     el('extra-models').replaceChildren();
     keyChoices(profile || {});
+    if (adding) {
+      if (profile) profile.draft.models.forEach(addModel); else addModel();
+      if (profile) status(profile); else el('status').textContent = 'Chưa thêm tuyến nào cho ' + adding.name + '.';
+      dirty = false; return;
+    }
     if (profile) {
       var p = profile.draft;
       ['code','name','user_mode','reporting_start_date','secret_ref','quota_response_mode'].forEach(function (key) { field(key).value = p[key] === null ? '' : p[key]; });
@@ -310,6 +437,7 @@
       if (p.auth_type === 'vertex_sa') { field('vertex_project').value = p.vertex_project; field('vertex_location').value = p.vertex_location; }
       el('vertex-identity').textContent = identities[p.secret_ref] || '';
       field('alias').value = p.models[0].alias; field('upstream').value = p.models[0].upstream;
+      mirrorWildcard(field('alias'), field('upstream'));
       p.models.slice(1).forEach(addModel);
       field('budget_mode').value = p.budget.mode; field('budget_usd').value = p.budget.usd === undefined ? '' : p.budget.usd;
     }
@@ -321,21 +449,49 @@
   async function reload() {
     var list = await request('');
     var select = el('select'); select.replaceChildren(new Option('Agent mới', ''));
-    list.profiles.forEach(function (p) { select.add(new Option(p.draft.name + ' (' + p.code + ')', p.code)); });
-    el('legacy').textContent = 'Agent legacy chỉ xem: ' + list.legacy.map(function (p) { return p.name; }).join(', ');
-    if (selected) { select.value = selected.code; fill(await request('/' + encodeURIComponent(selected.code))); }
+    var added = {};
+    legacyAgents = list.legacy;
+    list.profiles.forEach(function (p) {
+      if (p.draft.mode === 'add_routes') added[p.code] = p.draft.models.length;
+      else select.add(new Option(p.draft.name + ' (' + p.code + ')', p.code));
+    });
+    var group = document.createElement('optgroup'); group.label = 'Thêm tuyến cho agent có sẵn';
+    list.legacy.forEach(function (a) {
+      var option = new Option(a.name + ' (' + a.code + ')' + (added[a.code] ? ' · đã thêm ' + added[a.code] : ''), 'add:' + a.code);
+      if (a.code in added) option.dataset.saved = '1';
+      group.appendChild(option);
+    });
+    if (list.legacy.length) select.appendChild(group);
+    el('legacy').textContent = list.legacy.length ? 'Agent cấu hình sẵn: chọn trong ô Hồ sơ để thêm tuyến; tuyến đang chạy không bị sửa.' : '';
+    if (adding) await choose('add:' + adding.code);
+    else if (selected) await choose(selected.code);
   }
   function requireProfile() { if (!selected) throw new Error('Bấm "4. Lưu thành bản nháp & xem lại" để lưu hồ sơ trước.'); return '/' + encodeURIComponent(selected.code); }
   function operationBody(extra) {
     requireProfile();
     return Object.assign({ expected_revision: selected.revision, idempotency_key: global.crypto.randomUUID() }, extra || {});
   }
+  function outcome(operation) {
+    var reason = (operation.result || {}).reason;
+    if (operation.status === 'applied') return ['✅ Đã áp dụng. Bước tiếp: ' +
+      (adding ? 'cho phép model trên key bên dưới.' : 'sinh Virtual key.'), 'ok'];
+    if (operation.status === 'verified') return ['✅ Kết nối Gateway đạt.', 'ok'];
+    if (operation.status === 'failed' || operation.status === 'recovery-required') {
+      return ['❌ Thao tác lỗi' + (reason ? ': ' + reason : ', xem khung "Trạng thái thao tác".'), 'error'];
+    }
+    return ['Trạng thái: ' + operation.status];
+  }
   async function monitor(id) {
     var operation = await request('/operations/' + encodeURIComponent(id));
     status(operation);
     if (operation.status === 'queued' || operation.status === 'running' || operation.status === 'pending') {
+      message(operation.kind === 'apply' ? '⏳ Đang áp dụng, Gateway đang được tạo lại. Đừng tải lại trang.'
+                                         : '⏳ Đang chờ kết quả kiểm tra…', 'busy');
       poll = global.setTimeout(function () { monitor(id).catch(function (e) { message(e.message, true); }); }, 2000);
-    } else { message('Trạng thái: ' + operation.status); await reload(); }
+    } else {
+      var done = outcome(operation);
+      await reload(); message(done[0], done[1]);  // after reload: its own notices must not cover the result
+    }
   }
   async function open(value) {
     logout(); credential = value; credentialOrigin = new URL(base()).origin;
@@ -348,7 +504,7 @@
   }
   el('provider').addEventListener('change', renderModels);
   bind('reload', 'click', reload);
-  bind('select', 'change', async function () { clearTimeout(poll); fill(el('select').value ? await request('/' + encodeURIComponent(el('select').value)) : null); });
+  bind('select', 'change', async function () { clearTimeout(poll); await choose(el('select').value); });
   // The provider filter and the new-key box sit inside the form but are not part of the draft.
   var NOT_DRAFT = ['connection-provider', 'connection-provider-key', 'connection-vertex-file'];
   el('form').addEventListener('input', function (e) {
@@ -390,6 +546,25 @@
     if (!lines.length) return ['Không có thay đổi so với bản đang chạy.', outside];
     return ['Thay đổi so với bản đang chạy:'].concat(lines, [outside]);
   }
+  function addedSummary(draft, applied) {
+    var before = {}, lines = [];
+    ((applied && applied.models) || []).forEach(function (m) { before[m.alias] = m; });
+    draft.models.forEach(function (m) {
+      var old = before[m.alias]; delete before[m.alias];
+      if (!old) lines.push('Thêm: ' + shown('models', [m]));
+      else if (JSON.stringify(old) !== JSON.stringify(m)) lines.push('Sửa: ' + shown('models', [old]) + ' → ' + shown('models', [m]));
+    });
+    Object.keys(before).forEach(function (name) { lines.push('Gỡ: ' + name + ' — ứng dụng còn gửi tên này sẽ bị lỗi.'); });
+    if (!lines.length) lines.push('Không có thay đổi so với bản đang chạy.');
+    return lines.concat(['Áp dụng sẽ ghi docker/gateway/config.gateway.yaml và tạo lại Gateway trong lúc agent đang chạy.']);
+  }
+  // Only the routes added here: the full file also holds other agents' routes.
+  function addedRoutes(result) {
+    var owned = result.ownership || [];
+    return { added_routes: ((result.routes && result.routes.model_list) || []).filter(function (r) {
+      return owned.indexOf(r.model_info && r.model_info.id) >= 0 && r.litellm_params.tags.indexOf(adding.code) >= 0;
+    }) };
+  }
   // One flow for the button and for Enter in the form: save only unsaved edits, then preview
   // exactly that draft. A failed save stops here and leaves Apply disabled.
   async function saveThenPreview() {
@@ -399,8 +574,9 @@
     var saved = '';
     if (dirty || !selected) { await save(); saved = 'Đã lưu bản nháp (revision ' + selected.revision + '). '; }
     preview = await request(requireProfile() + '/preview', { expected_revision: selected.revision });
-    el('preview-summary').textContent = changeSummary(preview.profile || {}, selected.applied).join('\n');
-    el('preview-result').textContent = JSON.stringify(preview, null, 2); el('apply').disabled = false;
+    el('preview-summary').textContent = (adding ? addedSummary : changeSummary)(preview.profile || {}, selected.applied).join('\n');
+    el('preview-result').textContent = JSON.stringify(adding ? addedRoutes(preview) : preview, null, 2); el('apply').disabled = false;
+    if (adding) { message(saved + 'Xem trước xong. Bấm "5. Áp dụng" để đưa lên Gateway.', 'ok'); return; }
     var open = (preview.changes && preview.changes.untagged_routes) || [];
     message(saved + (open.length ? '⚠️ Key của agent (models "*") cũng gọi được tuyến không tag: ' + open.join(', ') + ' — tiền sẽ tính vào khoá của tuyến đó.'
                                  : 'Xem trước xong; không có tuyến không tag.'));
@@ -424,12 +600,13 @@
     if (e.dataTransfer.files.length !== 1) throw new Error('Thả đúng một file key.');
     await uploadKey(e.dataTransfer.files[0]);
   });
+  field('upstream').addEventListener('input', function () { mirrorWildcard(field('alias'), field('upstream')); });
   bind('add-model','click',async function () { addModel(); invalidate(); });
   bind('import-secret','click',async function () {
     var value = el('provider-key').value; el('provider-key').value = '';
     var result = await request('/secrets', { value: value }); field('secret_ref').value = result.secret_ref;
     invalidate();
-    message('Đã lưu secret vào tham chiếu; bấm "4. Lưu thành bản nháp & xem lại" để lưu và xem trước.');
+    message('Đã lưu secret vào tham chiếu; bấm "4. Lưu thành bản nháp & xem lại" để lưu và xem trước.', 'ok');
   });
   bind('apply','click',async function () {
     if (!preview) throw new Error('Bấm "4. Lưu thành bản nháp & xem lại" trước khi áp dụng.');
@@ -439,7 +616,7 @@
   bind('issue','click',async function () {
     clearKey(); var result = await request(requireProfile() + '/keys', operationBody({ budget: budget() }));
     el('issued-key').value = result.key; el('issued-key').type = 'password'; el('key-once').hidden = false;
-    message('Đã cấp key. Nếu phản hồi bị mất, tải lại trạng thái và thu hồi key trước khi cấp thay thế.');
+    message('Đã cấp key. Nếu phản hồi bị mất, tải lại trạng thái và thu hồi key trước khi cấp thay thế.', 'ok');
     selected = await request(requireProfile()); keyChoices(selected); status(selected);
   });
   bind('revoke','click',async function () {
@@ -448,17 +625,17 @@
     if (!aliases.length) throw new Error('Không có key nào đang hoạt động.');
     if (!global.confirm('Thu hồi ' + aliases.length + ' key: ' + aliases.join(', ') + '? Agent dùng các key này sẽ ngừng chạy, không hoàn tác được.')) return;
     await request(requireProfile() + '/revoke', operationBody({ key_aliases: aliases })); clearKey(); await reload();
-    message('Đã thu hồi các key; giữ lịch sử. Key ngoài quản lý cần kiểm riêng.');
+    message('Đã thu hồi các key; giữ lịch sử. Key ngoài quản lý cần kiểm riêng.', 'ok');
   });
   bind('revoke-one','click',async function () {
     var alias = el('key-select').value; if (!alias) throw new Error('Chọn key trước.');
     if (!global.confirm('Thu hồi key ' + alias + '? Agent dùng key này sẽ ngừng chạy, không hoàn tác được.')) return;
     await request(requireProfile() + '/revoke',operationBody({ key_aliases:[alias] })); clearKey(); await reload();
-    message('Đã thu hồi key ' + alias + '; giữ lịch sử.');
+    message('Đã thu hồi key ' + alias + '; giữ lịch sử.', 'ok');
   });
   bind('budget','click',async function () {
     var alias = el('key-select').value; if (!alias) throw new Error('Chọn key trước.');
-    await request(requireProfile() + '/budget',operationBody({ key_alias:alias,budget:budget() })); await reload(); message('Đã cập nhật hạn mức của key.');
+    await request(requireProfile() + '/budget',operationBody({ key_alias:alias,budget:budget() })); await reload(); message('Đã cập nhật hạn mức của key.', 'ok');
   });
   bind('reconcile','click',async function () {
     drift = await request(requireProfile() + '/reconcile',{ expected_revision:selected.revision });
@@ -468,7 +645,7 @@
     if (!drift) throw new Error('Bấm "So sánh với bản trước đó" trước.');
     await request(requireProfile() + '/reconcile',{ expected_revision:selected.revision,accept_hash:drift.review_hash });
     drift = null; el('accept-drift').disabled = true; preview = null; el('apply').disabled = true;
-    message('Đã chấp nhận bản đã xem. Bấm "4. Lưu thành bản nháp & xem lại" để xem bản mới trước khi áp dụng.');
+    message('Đã chấp nhận bản đã xem. Bấm "4. Lưu thành bản nháp & xem lại" để xem bản mới trước khi áp dụng.', 'ok');
   });
   // Copy the result box. navigator.clipboard needs https or localhost; the server may be plain http.
   el('copy-result').addEventListener('click', async function (e) {
@@ -488,8 +665,9 @@
     global.setTimeout(function () { button.classList.remove('copied'); button.title = 'Sao chép'; }, 1500);
   });
   bind('recover','click',async function () {
+    message('⏳ Đang phục hồi, Gateway đang được tạo lại (1–2 phút). Đừng tải lại trang.', 'busy');
     var operation = await request(requireProfile() + '/recover',operationBody());
-    status(operation); await reload();
+    status(operation); await reload(); message('✅ Đã phục hồi thao tác bị lỗi.', 'ok');
   });
   ['host','docker'].forEach(function (context) { bind('template-' + context,'click',async function () {
     var result = await request(requireProfile() + '/template', { context: context }); el('template').textContent = result.text;

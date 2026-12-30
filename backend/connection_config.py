@@ -27,6 +27,18 @@ VERTEX_ID = re.compile(r'[a-z0-9-]{1,63}\Z')
 RESERVED_CODES = {'catalog'}
 
 
+ADD_ROUTES = 'add_routes'
+
+
+def adds_routes(p):
+    """A profile that only adds routes to an agent the tab does not own."""
+    return p.get('mode') == ADD_ROUTES
+
+
+def covers(pattern, name):
+    return name.startswith(pattern[:-1]) if pattern.endswith('*') else pattern == name
+
+
 class Conflict(ValueError):
     pass
 
@@ -174,24 +186,18 @@ def check_credential(target, label=''):
         raise ValueError(f'{label}secret_ref: invalid opaque reference')
 
 
-def validate_profile(value):
-    if isinstance(value, dict):  # profiles saved while routes still had rate limits
-        value = {k: v for k, v in value.items() if k not in ('rpm', 'tpm')}
-    if not isinstance(value, dict) or set(value) - FIELDS - VERTEX_FIELDS or FIELDS - set(value):
-        raise ValueError('profile: missing or unknown fields')
-    p = deepcopy(value)
-    check_credential(p)
-    row = registry_row(p)
-    parse_config(yaml.safe_dump({'version': 1, 'agents': [row]}))
-    if p['code'] in RESERVED_CODES:
-        raise ValueError(f'code: "{p["code"]}" is reserved')
-    p['name'] = p['name'].strip()
-    p['reporting_start_date'] = date.fromisoformat(str(p['reporting_start_date'])).isoformat()
-    if p['quota_response_mode'] not in ('chat', 'batch'):
-        raise ValueError('quota_response_mode: choose chat or batch')
-    models = p['models']
-    if not isinstance(models, list) or not models or len(models) > 20:
-        raise ValueError('models: choose 1 to 20 explicit routes')
+def added_plan(p, requested, catalog):
+    """(model to call, alias) for every added route; wildcards need a concrete `requested` model."""
+    wanted = [w.strip() for w in (requested or '').split(',') if w.strip()]
+    plan = []
+    for m in p['models']:
+        match = next((w for w in wanted if w.split('/', 1)[0] == m['upstream'].split('/', 1)[0]), None)
+        plan.append(verification_model({**p, 'models': [m]}, match,
+                                       catalog() if is_wildcard(m) else None))
+    return plan
+
+
+def validate_models(p, models):
     aliases = set()
     for model in models:
         if (not isinstance(model, dict) or not {'alias', 'upstream'} <= set(model)
@@ -218,6 +224,45 @@ def validate_profile(value):
         if model['alias'] in aliases:
             raise ValueError('models.alias: duplicate')
         aliases.add(model['alias'])
+
+
+def validate_added_routes(value):
+    if set(value) != {'code', 'mode', 'models'}:
+        raise ValueError('profile: missing or unknown fields')
+    p = deepcopy(value)
+    if not isinstance(p['code'], str) or not CODE.fullmatch(p['code']) or p['code'] in RESERVED_CODES:
+        raise ValueError('code: choose an existing agent')
+    models = p['models']
+    # Empty is how the last added route is removed.
+    if not isinstance(models, list) or len(models) > 20:
+        raise ValueError('models: at most 20 added routes')
+    if any(not isinstance(m, dict) or 'secret_ref' not in m for m in models):
+        raise ValueError('models: each added route needs its own credential')
+    validate_models({}, models)
+    return p
+
+
+def validate_profile(value):
+    if isinstance(value, dict) and adds_routes(value):
+        return validate_added_routes(value)
+    if isinstance(value, dict):  # profiles saved while routes still had rate limits
+        value = {k: v for k, v in value.items() if k not in ('rpm', 'tpm')}
+    if not isinstance(value, dict) or set(value) - FIELDS - VERTEX_FIELDS or FIELDS - set(value):
+        raise ValueError('profile: missing or unknown fields')
+    p = deepcopy(value)
+    check_credential(p)
+    row = registry_row(p)
+    parse_config(yaml.safe_dump({'version': 1, 'agents': [row]}))
+    if p['code'] in RESERVED_CODES:
+        raise ValueError(f'code: "{p["code"]}" is reserved')
+    p['name'] = p['name'].strip()
+    p['reporting_start_date'] = date.fromisoformat(str(p['reporting_start_date'])).isoformat()
+    if p['quota_response_mode'] not in ('chat', 'batch'):
+        raise ValueError('quota_response_mode: choose chat or batch')
+    models = p['models']
+    if not isinstance(models, list) or not models or len(models) > 20:
+        raise ValueError('models: choose 1 to 20 explicit routes')
+    validate_models(p, models)
     p['budget'] = validate_budget(p['budget'])
     return p
 
@@ -237,7 +282,7 @@ def render_routes(original, profiles, ownership):
     if any(actual_ids.count(rid) > 1 for rid in owned_ids):
         raise Conflict('Duplicate owned route IDs')
     unmanaged = [r for r in routes if (r.get('model_info') or {}).get('id') not in owned_ids]
-    managed_codes = {p['code'] for p in profiles}
+    managed_codes = {p['code'] for p in profiles if not adds_routes(p)}
     aliases = candidate.get('router_settings', {}).get('model_group_alias', {}) or {}
     for p in profiles:
         for model in p['models']:
@@ -248,6 +293,14 @@ def render_routes(original, profiles, ownership):
         tags = (r.get('litellm_params') or {}).get('tags', [])
         if any(tag in managed_codes for tag in tags):
             raise Conflict('An unmanaged route already owns this agent tag; reconcile explicitly')
+    # LiteLLM may spread one name over both routes, so an added name must not touch any the agent reaches.
+    for p in filter(adds_routes, profiles):
+        for r in unmanaged:
+            tags = (r.get('litellm_params') or {}).get('tags') or []
+            name = str(r.get('model_name'))
+            for model in p['models']:
+                if (not tags or p['code'] in tags) and (covers(name, model['alias']) or covers(model['alias'], name)):
+                    raise Conflict(f'models.alias: "{model["alias"]}" overlaps the existing route "{name}"')
     new_ids = []
     for p in profiles:
         for model in p['models']:
@@ -276,7 +329,7 @@ def render_registry(original, profiles):
     rows = parse_config(yaml.safe_dump(original))
     by_code = {row['code']: {**row, 'reporting_start_date': row['reporting_start_date'].isoformat()}
                for row in rows}
-    by_code.update({p['code']: registry_row(p) for p in profiles})
+    by_code.update({p['code']: registry_row(p) for p in profiles if not adds_routes(p)})
     return {'version': 1, 'agents': [by_code[code] for code in sorted(by_code)]}
 
 

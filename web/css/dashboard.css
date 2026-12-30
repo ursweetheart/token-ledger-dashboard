@@ -4088,7 +4088,13 @@ body.light-theme .connections-panel input[type=date] { color-scheme: light; }
 .connection-extra-model { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--connection-border); }
 #connection-extra-models { display: grid; gap: 16px; }
 .connection-extra-fields { display: grid; gap: 12px; }
-.connection-grid [hidden] { display: none !important; }
+.connections-panel [hidden] { display: none !important; }
+.connection-grid.is-adding { grid-template-columns: minmax(0, 1fr); }
+.connection-routes tr.is-removed td { opacity: .5; text-decoration: line-through; }
+.connection-trash { display: inline-flex; justify-self: end; padding: 6px; border: 1px solid var(--connection-border); border-radius: 6px; background: transparent; color: #ef4444; cursor: pointer; }
+.connection-trash:hover { border-color: #ef4444; }
+.connection-routes { width: 100%; border-collapse: collapse; font-size: 12px; }
+.connection-routes th, .connection-routes td { text-align: left; padding: 4px 6px 4px 0; border-bottom: 1px solid var(--connection-border); overflow-wrap: anywhere; }
 #connection-vertex-drop { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 2px dashed var(--connection-border); border-radius: 8px; cursor: pointer; }
 #connection-vertex-drop.is-over { border-style: solid; background: var(--connection-surface); }
 #connection-extra-models:empty, #connection-message:empty, #agent-health-message:empty { display: none; }
@@ -4096,6 +4102,12 @@ body.light-theme .connections-panel input[type=date] { color-scheme: light; }
 #connection-message, #agent-health-message { position: sticky; top: 8px; z-index: 20; margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--connection-border); border-radius: 6px; background: var(--connection-surface); color: inherit; }
 #connection-message.is-error, #agent-health-message.is-error { background: #450a0a; border-color: #ef4444; color: #fecaca; }
 body.light-theme #connection-message.is-error, body.light-theme #agent-health-message.is-error { background: #fef2f2; border-color: #dc2626; color: #991b1b; }
+/* The connections tab floats its notice so it is seen wherever the page is scrolled. */
+#connection-message { position: fixed; top: 16px; right: 16px; z-index: 1000; display: flex; align-items: start; gap: 12px; max-width: min(440px, calc(100vw - 32px)); margin: 0; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+#connection-message:empty { display: none; }
+#connection-message button { border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+#connection-message.is-ok { background: #052e16; border-color: #22c55e; color: #bbf7d0; }
+body.light-theme #connection-message.is-ok { background: #f0fdf4; border-color: #16a34a; color: #166534; }
 .connections-panel pre { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; margin-bottom: 20px; border: 1px solid var(--connection-border); border-radius: 6px; background: var(--connection-surface); color: inherit; font-size: 12px; line-height: 1.6; }
 .connections-panel pre:empty { display: none; }
 .connection-output { position: relative; }

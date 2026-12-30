@@ -99,3 +99,24 @@ Ví dụ: model đầu `dms-studio` → `gemini/gemini-3.5-flash-lite` (API key)
 Kiểm tra kết nối gọi một model cho mỗi khoá. Hồ sơ toàn wildcard cần một model thử cho mỗi khoá, ngăn cách bằng dấu phẩy.
 
 Sổ ghi đường của từng lượt ở `fact_call.provider_route` (`vertex`, `ai_studio` hoặc tên provider); tab Provider & Model có bảng "Theo đường provider". Lượt agent gọi thẳng Google, không qua Gateway, không có trong bảng.
+
+## Thêm tuyến cho agent đã cấu hình sẵn
+
+Dùng khi một agent đang chạy bằng tuyến viết tay (ví dụ `dms-feedback`) và cần thêm một đường nữa,
+chẳng hạn Vertex bên cạnh AI Studio. Tuyến đang chạy không bị sửa.
+
+1. Tab **Kết nối agent**, ô **Hồ sơ**, nhóm **Thêm tuyến cho agent có sẵn**, chọn agent.
+2. Xem bảng tuyến đang mang tag của agent.
+3. Chọn kiểu xác thực, nạp khoá của tuyến, điền **Model cho phép**. Agent gửi đúng tên này.
+   Chọn file service account thì ô tự điền `vertex_ai/*` (mọi model Vertex); gõ đè nếu chỉ cho một model.
+   Model không được trùng, hoặc khớp mẫu `*`, với tuyến agent đang gọi được.
+4. **4. Lưu thành bản nháp & xem lại**, rồi **5. Áp dụng**. Việc này ghi
+   `docker/gateway/config.gateway.yaml` (chú thích trong file không được giữ) và tạo lại hai instance Gateway.
+5. Ở mục **Key đang dùng của agent**, bấm **Cho phép <model>** nếu key của agent bị giới hạn theo tên model.
+6. Kiểm tra Gateway bằng key của agent, rồi đổi tên model trong ứng dụng.
+
+Gỡ: bấm biểu tượng thùng rác ở dòng tuyến đã thêm trong bảng, xem lại và áp dụng.
+
+Chế độ này không đăng ký agent, không cấp hay thu hồi key, không đặt ngân sách, và không chặn
+`rebuild_db.py` hay `load_org.py`.
+

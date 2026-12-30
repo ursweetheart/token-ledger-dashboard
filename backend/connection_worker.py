@@ -29,7 +29,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from db import gateway_registry, connect
 from .connection_store import ConnectionStore
-from .connection_config import (Conflict, REF, digest, render_routes, render_registry,
+from .connection_config import (adds_routes, added_plan, covers, Conflict, REF, digest, render_routes, render_registry,
     registry_row, quota_metadata, validate_budget, integration_template, route_id, load_yaml,
     deployment_env_digest, routable_catalog, is_wildcard, verification_plan, credential,
     CatalogUnavailable, VERTEX_KEY_MOUNT)
@@ -335,8 +335,10 @@ class Worker:
 
     def compose(self, *args):
         command = ['docker','compose','--project-directory',str(self.root),'-f',str(self.root/'docker-compose.yml')]
-        if self.paths['override'].exists():
-            command += ['-f',str(self.paths['override'])]
+        # runtime.yaml (written by scripts/dashboard.py) publishes the ports the health check calls.
+        for path in (self.state/'runtime.yaml', self.paths['override']):
+            if path.exists():
+                command += ['-f',str(path)]
         command += list(args)
         result = subprocess.run(command, cwd=self.root, capture_output=True, timeout=180)
         if result.returncode:
@@ -542,9 +544,13 @@ class Worker:
                         applied = [r['applied'] for r in cur.fetchall()] + [candidate['profile']]
                     # Preserve legacy tags from the deployment environment, remove only managed codes.
                     legacy_chat = os.environ.get('QUOTA_CHAT_TAGS', 'contact-center,sale-agent,tla-hd,ralli').split(',')
-                    managed = {p['code'] for p in applied}
-                    chat = sorted((set(legacy_chat)-managed) | {p['code'] for p in applied if p['quota_response_mode']=='chat'})
-                    services = {service: {'env_file': [str(self.paths['environment'])], 'environment': {
+                    full = [p for p in applied if not adds_routes(p)]  # added routes keep the agent's behaviour
+                    managed = {p['code'] for p in full}
+                    chat = sorted((set(legacy_chat)-managed) | {p['code'] for p in full if p['quota_response_mode']=='chat'})
+                    # No managed.env until an API key is imported (a key file alone creates none),
+                    # and Compose refuses a missing env file.
+                    env_files = [str(self.paths['environment'])] if self.paths['environment'].exists() else []
+                    services = {service: {'env_file': env_files, 'environment': {
                         'MANAGED_SECRET_REFS': ','.join(sorted(self.secrets())), 'QUOTA_CHAT_TAGS': ','.join(chat)}}
                         for service in ('litellm-1','litellm-2')}
                     if self.vertex_key_dir().is_dir():
@@ -571,7 +577,8 @@ class Worker:
                         cur.execute('UPDATE gateway_connection_deployment SET baseline=%s', (Json(baseline),))
                         # Profile, baseline and terminal checkpoint commit together: a restart
                         # must never restore old files after the new applied profile committed.
-                        self.store.stage(operation_id, 'applied', 'applied', {'reporting': 'awaiting-refresh', 'access': 'key-not-issued'}, cursor=cur)
+                        access = 'existing-keys' if adds_routes(candidate['profile']) else 'key-not-issued'
+                        self.store.stage(operation_id, 'applied', 'applied', {'reporting': 'awaiting-refresh', 'access': access}, cursor=cur)
                 except Exception as exc:
                     cn.rollback()
                     if op['status'] == 'queued' and not (self.state/'snapshots'/operation_id/'manifest.json').exists():
@@ -596,9 +603,9 @@ class Worker:
                     cwd=self.root, capture_output=True, timeout=180,
                     env={**os.environ,'TOKEN_LEDGER_DSN':self.ledger_dsn,'GATEWAY_DSN':self.gateway_dsn})
                 self.store.stage(operation_id,'applied','applied',{'reporting': 'refresh-complete' if result.returncode==0 else 'refresh-pending',
-                    'access':'key-not-issued'})
+                    'access':access})
             except (OSError, subprocess.TimeoutExpired):
-                self.store.stage(operation_id,'applied','applied',{'reporting':'refresh-pending','access':'key-not-issued'})
+                self.store.stage(operation_id,'applied','applied',{'reporting':'refresh-pending','access':access})
         return self.store.operation(operation_id)
 
     def issue(self, operation_id):
@@ -787,6 +794,8 @@ class Worker:
         p = self.store.profile(op['code'])['applied']
         if not p:
             raise Conflict('Apply before verification')
+        if adds_routes(p):
+            return self._verify_added(op, p, virtual_key, test_model)
         # Checked before any billable request; the catalog is fetched only for wildcard-only profiles.
         try:
             (model, route_alias), *others = verification_plan(p, test_model, self.catalog)
@@ -843,6 +852,81 @@ class Worker:
                             'external_agent':'awaiting-agent-request'})
         return self.store.operation(operation_id)
 
+    def _verify_added(self, op, p, virtual_key, test_model):
+        """Every added name must be answered by its added route."""
+        operation_id = str(op['id'])
+        def finish(status, reason):
+            self.store.stage(operation_id,status,'request',{'gateway':status,'reason':reason,
+                             'external_agent':'awaiting-agent-request'})
+        try:
+            if not p['models']:
+                raise ValueError('This agent has no added route to verify')
+            plan = added_plan(p, test_model, self.catalog)
+        except ValueError as exc:
+            finish('failed', str(exc))
+            raise
+        self.store.stage(operation_id,'running','request')
+        problems = []
+        for model, alias in plan:
+            try:
+                headers, _ = self.gateways[0].call('/v1/chat/completions',{
+                    'model':model, 'messages':[{'role':'user','content':'Reply OK.'}], 'max_tokens':8,
+                    'user':'svc.'+p['code'], 'metadata':{'connection_check_id':operation_id}}, key=virtual_key)
+                if headers.get('x-litellm-model-id') != route_id(p['code'],alias):
+                    problems.append(f'Model {alias}: did not reach its own route')
+            except RuntimeError as exc:
+                problems.append(f'Model {alias}: {exc}')
+        finish('failed' if problems else 'verified', '; '.join(problems) or 'Every added route answered')
+        return self.store.operation(operation_id)
+
+    def agent_keys(self, code):
+        """Active keys tagged for the agent; aliases and model names only, never a key value."""
+        now = datetime.now(timezone.utc)
+        keys = []
+        for k in self.quota_list()['keys']:
+            expires = k.get('expires')
+            if (code not in ((k.get('metadata') or {}).get('tags') or []) or k.get('blocked') or
+                    (expires and datetime.fromisoformat(str(expires).replace('Z','+00:00')) <= now)):
+                continue
+            keys.append({'key_alias': k.get('key_alias'), 'models': k.get('models') or []})
+        return keys
+
+    def agent(self, code):
+        """Routes carrying the agent's tag, without credentials, and the keys that may call them."""
+        owned = set((self.baseline() or {}).get('ownership') or [])
+        routes = []
+        for r in load_yaml(self.paths['routes'].read_text(encoding='utf-8-sig')).get('model_list', []):
+            params = r.get('litellm_params') or {}
+            if code not in (params.get('tags') or []):
+                continue
+            upstream = str(params.get('model', ''))
+            provider = upstream.split('/', 1)[0]
+            vertex = provider == 'vertex_ai' or 'aiplatform.googleapis.com' in str(params.get('api_base', ''))
+            routes.append({'name': r.get('model_name'), 'upstream': upstream,
+                           'path': 'vertex' if vertex else 'ai_studio' if provider == 'gemini' else provider,
+                           'added': (r.get('model_info') or {}).get('id') in owned})
+        return {'routes': routes, 'keys': self.agent_keys(code)}
+
+    def add_key_model(self, code, key_alias, model):
+        """Let one existing key call one applied added name; nothing else on the key changes."""
+        with self.lock():
+            p = self.store.profile(code)['applied']
+            if not p or not adds_routes(p) or model not in {m['alias'] for m in p['models']}:
+                raise ValueError('Apply the added route before allowing it on a key')
+            gateway = self.gateways[0]
+            key = gateway.key(key_alias) if key_alias else None
+            if not key or code not in ((key.get('metadata') or {}).get('tags') or []):
+                raise ValueError('Choose a key of this agent')
+            models = key.get('models') or []
+            if not models or any(m in ('*','all-proxy-models') or covers(m, model) for m in models):
+                return {'key_alias': key_alias, 'models': models}
+            gateway.call('/key/update', {'key_alias': key_alias, 'models': models + [model]})
+            confirmed = gateway.key(key_alias)
+            if (not confirmed or model not in (confirmed.get('models') or []) or
+                    confirmed.get('metadata') != key.get('metadata')):
+                raise Conflict('Key update could not be confirmed; inspect the key at the Gateway')
+            return {'key_alias': key_alias, 'models': confirmed['models']}
+
     def evidence(self, p, correlation, result):
         # The pinned image maps header call ID to metadata, not request_id.
         with psycopg2.connect(self.gateway_dsn) as cn:
@@ -880,6 +964,8 @@ class Worker:
 
     def template(self, code, context):
         p = self.store.profile(code)['draft']
+        if adds_routes(p):
+            raise ValueError('The agent is already connected; only the model name changes')
         endpoint = self.docker_endpoint if context=='docker' else self.host_endpoint
         return {'text':integration_template(p,endpoint,self.network,context)}
 
@@ -990,6 +1076,10 @@ def build_app(worker, credential):
                 return worker.reconcile(body['code'],body['revision'],body['accept_hash'])
             if action=='verify' and {'operation_id','virtual_key'} <= set(body) <= {'operation_id','virtual_key','test_model'}:
                 return worker.verify(str(uuid.UUID(body['operation_id'])),body['virtual_key'],body.get('test_model'))
+            if action=='agent' and set(body)=={'code'}:
+                return worker.agent(body['code'])
+            if action=='key-model' and set(body)=={'code','key_alias','model'}:
+                return worker.add_key_model(body['code'],body['key_alias'],body['model'])
             if action=='catalog' and not body:
                 return worker.catalog()
             if action=='secret' and set(body)=={'value'}:

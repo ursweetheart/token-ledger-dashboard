@@ -141,6 +141,19 @@ def router(settings, session_user=None):
     def catalog(actor=Depends(authorize)):
         return execute(lambda: rpc('catalog', {}))
 
+    @api.get('/agents/{code}')
+    def agent(code: str, actor=Depends(authorize)):
+        return execute(lambda: rpc('agent', {'code': code}))
+
+    @api.post('/{code}/keys/models')
+    def key_model(code: str, body: dict, actor=Depends(authorize)):
+        if body.get('confirm') is not True or set(body) != {'key_alias','model','confirm'}:
+            raise HTTPException(422, 'Confirm the key and the model name to add')
+        result = execute(lambda: rpc('key-model', {'code': code, 'key_alias': body['key_alias'], 'model': body['model']}))
+        with store.transaction() as cur:
+            store.audit(cur, code, actor, 'key-model', {'key_alias': body['key_alias'], 'model': body['model']})
+        return result
+
     @api.get('/{code}')
     def detail(code: str, actor=Depends(authorize)):
         return execute(lambda: store.detail(code))
