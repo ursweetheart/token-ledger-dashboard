@@ -637,6 +637,10 @@ def main() -> None:
                   else account_id_of[norm(d[2])],
                   *d[2:]) for d in user_rows]
 
+    # Danh bạ mới là bản đầy đủ: ai không còn trong đó thì thôi được đếm là "được cấp"
+    # (mẫu số tỷ lệ áp dụng). Câu chèn ngay dưới đặt lại 'directory' cho người còn mặt.
+    cur.execute(f"UPDATE dim_user SET found_in = 'log' WHERE found_in = 'directory'"
+                f" AND agent_id IN ({ph}, {ph})", (RALLI, TLA_CONTRACT))
     cur.executemany(
         f"INSERT INTO dim_user (user_id, agent_id, account_id, username, full_name,"
         f" email, unit_id, is_enabled, created_at, is_technical, found_in, role)"

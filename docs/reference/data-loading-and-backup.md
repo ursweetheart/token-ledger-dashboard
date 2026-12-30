@@ -9,7 +9,7 @@ a history store of its own: back it up, and keep the raw pulls too.
 | Monitoring latency | merges per day and agent, the pull with more samples wins |
 | Billing | replaces the (project, day) blocks that the file has |
 | TLA Contract, Ralli log | replaces the days that the file has |
-| Users, units, accounts | adds or updates; an account keeps its id |
+| Users, units, accounts | adds or updates; an account keeps its id; a person missing from the file leaves the directory |
 
 ## When a load stops
 

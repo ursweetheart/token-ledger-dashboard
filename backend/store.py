@@ -273,6 +273,9 @@ def accounts(cn) -> list[dict]:
         -- backend/check_api.py có một phép kiểm khoá dòng này lại. Ghi chú nhắc
         -- người ĐỌC code; phép kiểm bắt người SỬA code mà không đọc.
         WHERE a.kind = 'real'
+          -- load_org không xoá tài khoản: người đã rời danh bạ chỉ còn hiện khi có số liệu.
+          AND (a.account_id IN (SELECT account_id FROM dim_user WHERE found_in = 'directory')
+               OR a.account_id IN (SELECT account_id FROM fact_usage_daily))
         ORDER BY a.username""")
     for x in r:
         x["is_shared"] = bool(x["is_shared"])
