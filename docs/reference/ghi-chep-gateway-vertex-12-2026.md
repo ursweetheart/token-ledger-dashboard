@@ -119,6 +119,7 @@ diện, không đụng vào tuyến đang chạy. Giai đoạn này chỉ **thê
   cũ theo tiền tố tên model, nên lượt Vertex express cũ (cũng mang `gemini/`) bị ghi thành `ai_studio`;
   lệnh này đọc lại sổ Gateway và chỉ sửa nhãn đường. Không dùng `--full` cho việc này: `--full` còn
   ghi lại phòng ban của các lượt cũ theo phòng hiện tại của tài khoản.
+  Cách chạy: [load-gateway-routes-only.md](load-gateway-routes-only.md).
 - `docker/gateway/config.gateway.yaml` và `config/gateway-agents.yaml` sửa trên máy thử **không** nằm
   trong PR, để tránh xung đột với cấu hình trên server. Vì vậy:
   - tuyến viết tay trên server vẫn còn `rpm`/`tpm`, phải gỡ tại chỗ;
