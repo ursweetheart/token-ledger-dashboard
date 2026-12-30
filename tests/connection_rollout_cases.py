@@ -3,8 +3,9 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from backend.connection_config import route_id
 from backend.connection_worker import Worker
 
 
@@ -97,6 +98,50 @@ class VertexKeyRolloutTests(unittest.TestCase):
             worker = self.make_worker(folder, b'{"stored": 1}')
             worker.paths['routes'].write_bytes(self.CANDIDATE)
             worker.rollout()
+
+
+class TwoCredentialTests(unittest.TestCase):
+    PROFILE = {'code': 'two-routes', 'user_mode': 'single', 'secret_ref': 'KEY_MANAGED_AAAA', 'models': [
+        {'alias': 'studio', 'upstream': 'gemini/m'},
+        {'alias': 'vertex', 'upstream': 'vertex_ai/m', 'auth_type': 'vertex_sa', 'secret_ref': 'VSA_BBBB',
+         'vertex_project': 'demo', 'vertex_location': 'global'}]}
+
+    def make_worker(self):
+        worker = Worker.__new__(Worker)
+        worker.store = MagicMock()
+        return worker
+
+    def test_verification_fails_and_names_the_second_credential_when_it_is_rejected(self):
+        worker = self.make_worker()
+        worker.store.operation.return_value = {'kind': 'verify', 'status': 'queued', 'code': 'two-routes'}
+        worker.store.profile.return_value = {'applied': self.PROFILE}
+        called = []
+
+        def call(path, data, key=None):
+            called.append(data['model'])
+            raise RuntimeError('Gateway HTTP 401')
+
+        worker.gateways = [SimpleNamespace(master='sk-master', call=call)]
+        worker._verify('op', 'sk-agent')
+        status, stage, result = worker.store.stage.call_args.args[1:4]
+        self.assertEqual((status, stage, called), ('failed', 'request', ['vertex']))
+        self.assertEqual(result['reason'], 'Model vertex: Gateway HTTP 401')
+
+    def test_preview_refuses_a_missing_key_file_of_one_entry(self):
+        worker = self.make_worker()
+        worker.store.profile.return_value = {'revision': 1, 'draft': self.PROFILE}
+        worker.baseline = lambda: {'files': {}, 'registry': {}, 'ownership': {}}
+        worker.files = lambda: {}
+        worker.db_state = lambda cn: {}
+        routes = MagicMock()
+        routes.read_text.return_value = 'model_list: []'
+        worker.paths = {'routes': routes}
+        worker.catalog = lambda: {'providers': ['gemini', 'vertex_ai'],
+                                  'models': {'gemini': ['gemini/m'], 'vertex_ai': ['vertex_ai/m']}}
+        worker.secrets = lambda: {'KEY_MANAGED_AAAA': 'x'}
+        worker.vertex_keys = lambda: {}
+        with self.assertRaisesRegex(ValueError, 'service account file'):
+            worker.preview('two-routes', 1, cn=object())
 
 
 if __name__ == '__main__':

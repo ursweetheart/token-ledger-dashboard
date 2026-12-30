@@ -533,7 +533,23 @@ def performance(cn, ph, start: str, end: str) -> dict:
         if k not in kept or (x["samples"] or 0) > (kept[k]["samples"] or 0):
             kept[k] = x
     latency = sorted(kept.values(), key=lambda x: (x["day"], x["agent_id"]))
-    return {"response_codes": codes, "latency": latency}
+    # Duong provider chi co o so Gateway. Loc `success` nhu bang tong hop ngay,
+    # de tong cac duong bang tong Gateway cua agent.
+    routes = _rows(cn, f"""
+        SELECT CAST(ts_local AS DATE) AS day, agent_id,
+               COALESCE(provider_route, 'unknown') AS route, COUNT(*) AS calls,
+               SUM(total_tokens) AS total_tokens, SUM(cost_usd) AS cost_usd
+        FROM fact_call
+        WHERE source = 'gateway' AND outcome = 'success'
+          AND CAST(ts_local AS DATE) >= {ph} AND CAST(ts_local AS DATE) <= {ph}
+        GROUP BY 1, 2, 3
+        ORDER BY 1, 2, 3""", (start, end))
+    for x in routes:
+        x["day"] = _day(x["day"])
+        x["total_tokens"] = int(x["total_tokens"] or 0)
+        x["cost_usd"] = _money(x["cost_usd"])
+    return {"response_codes": codes, "latency": latency,
+            "routes": _remap_agents(routes, merge)}
 
 
 # `thinking()` GỠ 12/09/2026, cùng endpoint `/api/thinking`.

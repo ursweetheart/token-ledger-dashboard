@@ -3476,6 +3476,31 @@ function renderProviders(rows){
     set("m-pv-cost","—"); set("m-pv-latency","—");
   }
   renderProviderModelTree(rows);
+  renderRouteTable();
+}
+
+/* Usage theo đường provider (chỉ lưu lượng qua Gateway). Theo kỳ và ô lọc Agent;
+   số này không có chiều phòng ban, người dùng hay model nên các ô đó không tác động. */
+var ROUTE_NAMES = { vertex: "Vertex", ai_studio: "Google AI Studio", unknown: "Không rõ" };
+function renderRouteTable(){
+  var table=document.getElementById("pm-route-table"); if(!table) return;
+  var from=parseISO(state.range.start), to=parseISO(state.range.end), sum={};
+  if(to<from){ var t=from; from=to; to=t; }
+  (state.routes||[]).forEach(function(x){
+    var d=parseISO(x.day);
+    if(d<from || d>to || (state.filters.agent && x.a!==state.filters.agent)) return;
+    var k=x.a+"|"+x.route, g=sum[k]||(sum[k]={a:x.a, route:x.route, r:0, tokens:0, cost:0});
+    g.r+=num(x.r); g.tokens+=num(x.tokens); g.cost+=num(x.cost);
+  });
+  var list=Object.keys(sum).sort(function(a,b){ return a.localeCompare(b,"vi"); }).map(function(k){ return sum[k]; });
+  table.innerHTML="<thead><tr><th class='mx-th-name'>Agent</th><th class='mx-th-name'>Đường</th>"+
+    "<th class='num'>Lượt gọi</th><th class='num'>Token</th><th class='num'>Chi phí</th></tr></thead><tbody>"+
+    (list.length ? list.map(function(g){
+      return "<tr><td>"+esc(g.a)+"</td><td>"+esc(ROUTE_NAMES[g.route]||g.route)+"</td><td class='num'>"+fmt(g.r)+
+        "</td><td class='num' title='"+fmt(g.tokens)+" token'>"+fmtCompactNum(g.tokens)+
+        "</td><td class='num cost'>"+moneyCompact(g.cost)+"</td></tr>";
+    }).join("") : "<tr><td colspan='5' class='subtle'>Kỳ này chưa có lượt gọi thành công nào qua Gateway.</td></tr>")+
+    "</tbody>";
 }
 
 /* ═══════════════ CÂY NHÀ CUNG CẤP → MODEL ═══════════════
@@ -5273,6 +5298,7 @@ function loadFromBackend(){
        khoản. buildAccountCatalogue() tra đơn vị của từng tài khoản, nên chạy nó
        trên cây cũ sẽ gán 937 tài khoản vào các đơn vị sắp bị thay. */
     NO_BILLING_AGENTS = kq.noBillingAgents || {};
+    state.routes = kq.routes || [];
     if(!adoptOrgUnits(kq.units)) rebuildProvisionedFromDirectory();
     USER_ACCOUNTS=buildAccountCatalogue();
     renderAll();

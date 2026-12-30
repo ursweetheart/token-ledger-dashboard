@@ -1,9 +1,10 @@
 """Opt-in dependency-backed behavioral tests for connection rendering and budgets."""
 import copy
 import unittest
+import pytest
 from backend.connection_config import (validate_profile, render_routes, render_registry,
     quota_metadata, integration_template, Conflict, load_yaml, deployment_env_digest,
-    routable_catalog, verification_model, route_id)
+    routable_catalog, verification_model, verification_plan, route_id)
 
 
 def profile(code='support-helper'):
@@ -198,3 +199,42 @@ class ProviderTests(unittest.TestCase):
     def test_template_never_shows_wildcard(self):
         text=integration_template(with_models(('anthropic/*','anthropic/*')),'http://gateway-lb:4000','n','host')
         self.assertIn('GATEWAY_MODEL=<provider>/<model>',text); self.assertNotIn('*',text)
+
+
+def two_route_profile(**entry):
+    own = {'auth_type': 'vertex_sa', 'secret_ref': 'VSA_' + 'B' * 16, 'vertex_project': 'demo-project'}
+    own.update(entry)
+    return {'code': 'two-routes', 'name': 'Two routes', 'user_mode': 'single',
+            'reporting_start_date': '2026-12-30', 'active': True, 'secret_ref': 'KEY_MANAGED_' + 'A' * 16,
+            'rpm': None, 'tpm': None, 'quota_response_mode': 'batch', 'budget': {'mode': 'unlimited'},
+            'models': [{'alias': 'studio', 'upstream': 'gemini/gemini-3.5-flash-lite'},
+                       {'alias': 'vertex', 'upstream': 'vertex_ai/gemini-3.5-flash-lite', **own}]}
+
+
+def test_each_entry_is_routed_with_its_own_credential_under_one_tag():
+    p = validate_profile(two_route_profile())
+    routes, _ = render_routes({'router_settings': {'enable_tag_filtering': True}}, [p], {})
+    studio, vertex = [r['litellm_params'] for r in routes['model_list']]
+    assert studio['api_key'] == 'os.environ/KEY_MANAGED_' + 'A' * 16 and 'vertex_credentials' not in studio
+    assert vertex['vertex_credentials'].endswith('VSA_' + 'B' * 16 + '.json') and 'api_key' not in vertex
+    assert studio['tags'] == vertex['tags'] == ['two-routes']
+    assert [alias for _, alias in verification_plan(p, None, None)] == ['studio', 'vertex']
+
+
+def test_entry_prefix_must_match_the_entry_credential():
+    profile = two_route_profile()
+    profile['models'][1] = {'alias': 'vertex', 'upstream': 'vertex_ai/x', 'secret_ref': 'KEY_MANAGED_' + 'C' * 16}
+    with pytest.raises(ValueError, match=r'models.upstream \(vertex\)'):
+        validate_profile(profile)
+
+
+def test_wildcard_only_credentials_each_need_a_test_model():
+    profile = two_route_profile()
+    profile['models'] = [{'alias': 'gemini/*', 'upstream': 'gemini/*'},
+                         {**profile['models'][1], 'alias': 'vertex_ai/*', 'upstream': 'vertex_ai/*'}]
+    p = validate_profile(profile)
+    catalog = lambda: {'models': {'gemini': ['gemini/a'], 'vertex_ai': ['vertex_ai/b']}}
+    with pytest.raises(ValueError, match='test_model'):
+        verification_plan(p, 'gemini/a', catalog)
+    assert verification_plan(p, 'gemini/a, vertex_ai/b', catalog) == [
+        ('gemini/a', 'gemini/*'), ('vertex_ai/b', 'vertex_ai/*')]

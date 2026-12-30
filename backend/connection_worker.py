@@ -31,7 +31,7 @@ from db import gateway_registry, connect
 from .connection_store import ConnectionStore
 from .connection_config import (Conflict, REF, digest, render_routes, render_registry,
     registry_row, quota_metadata, validate_budget, integration_template, route_id, load_yaml,
-    deployment_env_digest, routable_catalog, is_wildcard, verification_model, concrete_alias,
+    deployment_env_digest, routable_catalog, is_wildcard, verification_plan, credential,
     CatalogUnavailable, VERTEX_KEY_MOUNT)
 from .gateway import (QUOTA_FIELD, LOG_FIELD, is_managed_alias, merge_quota, parse_amount,
     quota_of)
@@ -289,11 +289,12 @@ class Worker:
                 raise ValueError(f'Provider "{provider}" is not routable by the pinned Gateway')
             if not is_wildcard(m) and m['upstream'] not in catalog['models'][provider]:
                 raise ValueError(f'Model "{m["upstream"]}" is not a chat model in the Gateway catalog')
-        if p.get('auth_type') == 'vertex_sa':
-            if p['secret_ref'] not in self.vertex_keys():
-                raise ValueError('Upload the service account file before using its reference')
-        elif p['secret_ref'] not in self.secrets():
-            raise ValueError('Import provider secret before using its reference')
+        for auth, secret_ref, _, _ in {credential(p, m) for m in p['models']}:
+            if auth == 'vertex_sa':
+                if secret_ref not in self.vertex_keys():
+                    raise ValueError('Upload the service account file before using its reference')
+            elif secret_ref not in self.secrets():
+                raise ValueError('Import provider secret before using its reference')
         routes, ownership = render_routes(original, profiles, baseline['ownership'])
         registry = render_registry(load_yaml(self.paths['registry'].read_text(encoding='utf-8-sig')), profiles)
         gateway_registry.apply_config(cn, gateway_registry.parse_config(yaml.safe_dump(registry)), True)
@@ -304,7 +305,8 @@ class Worker:
                 'routes': routes, 'registry': registry, 'ownership': ownership,
                 'changes': {'agent': code, 'instances': ['litellm-1','litellm-2'],
                             'keys': 'issue separately after apply', 'shared_upstream':
-                            sum(x['secret_ref'] == p['secret_ref'] for x in profiles) > 1,
+                            any(sum(ref in {credential(x, m)[1] for m in x['models']} for x in profiles) > 1
+                                for ref in {credential(p, m)[1] for m in p['models']}),
                             # Keys carry models ["*"], so any route without a tag is reachable.
                             'untagged_routes': sorted({r.get('model_name') for r in deployed
                                                        if not (r.get('litellm_params') or {}).get('tags')})}}
@@ -787,18 +789,32 @@ class Worker:
             raise Conflict('Apply before verification')
         # Checked before any billable request; the catalog is fetched only for wildcard-only profiles.
         try:
-            model, route_alias = verification_model(p, test_model,
-                None if concrete_alias(p) else self.catalog())
+            (model, route_alias), *others = verification_plan(p, test_model, self.catalog)
         except ValueError as exc:
             self.store.stage(operation_id,'failed','request',{'gateway':'failed','reason':str(exc),
                              'external_agent':'awaiting-agent-request'})
             raise
         self.store.stage(operation_id,'running','request')
-        try:
-            headers, response = self.gateways[0].call('/v1/chat/completions',{
-                'model':model, 'messages':[{'role':'user','content':'Reply OK.'}],
-                'max_tokens':8,'user':'svc.'+p['code'] if p['user_mode']=='single' else 'connection-check',
+        end_user = 'svc.'+p['code'] if p['user_mode']=='single' else 'connection-check'
+        def probe(name):
+            return self.gateways[0].call('/v1/chat/completions',{
+                'model':name, 'messages':[{'role':'user','content':'Reply OK.'}],
+                'max_tokens':8,'user':end_user,
                 'metadata':{'connection_check_id':operation_id}}, key=virtual_key)
+        # Every other credential must answer on its own route before the ledger check starts.
+        for other, alias in others:
+            try:
+                headers, _ = probe(other)
+                problem = (None if headers.get('x-litellm-model-id') == route_id(p['code'],alias)
+                           else 'did not reach its own route')
+            except RuntimeError as exc:
+                problem = str(exc)
+            if problem:
+                self.store.stage(operation_id,'failed','request',{'gateway':'failed',
+                    'reason':f'Model {alias}: {problem}','external_agent':'awaiting-agent-request'})
+                return self.store.operation(operation_id)
+        try:
+            headers, response = probe(model)
             correlation = headers.get('x-litellm-call-id')
             rid = headers.get('x-litellm-model-id')
             hook_spec = importlib.util.spec_from_file_location('connection_quota_hook',

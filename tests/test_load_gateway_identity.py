@@ -24,10 +24,10 @@ TS = datetime(2026, 9, 21, 3, 0, 0)
 
 
 def ledger_row(call_id, end_user, tags):
-    """Một dòng sổ Gateway. 19 trường, đúng thứ tự `build_rows()` bóc ra."""
+    """Một dòng sổ Gateway. 20 trường, đúng thứ tự `build_rows()` bóc ra."""
     return (call_id, TS, "gemini/gemini-3.6-flash", end_user, tags,
             10, 20, 30, None, 0.001, "success", 120, None,
-            "vk-test", False, False, "text", False, False)
+            "vk-test", False, False, "text", False, False, "ai_studio")
 
 
 def load_one(directory, end_user, tag):

@@ -88,3 +88,14 @@ Image `b7657e95b1650f75551404f62e134ae54dfc5740`:
 Đối chiếu request external qua UI yêu cầu request_id. Image pin hiện không giữ đủ provider-route và origin evidence trong SpendLogs, nên sau khi xác nhận tag/identity, kết quả vẫn inconclusive. Request do worker tạo bị nhận diện riêng và không được dùng để báo external-agent verified. Không có phép kiểm nào nới tiêu chí để biến thiếu bằng chứng thành success.
 
 Tắt feature/worker là rollback phần mềm; giữ schema, audit, registry và usage. Rollback cấu hình là operation có snapshot và kiểm chứng, không chỉ rollback UI.
+
+
+## Một agent, nhiều đường provider
+
+Mỗi model trong hồ sơ có thể mang kiểu xác thực và khoá riêng (ô "Kiểu xác thực của model này"); để "Như model đầu" thì dùng khoá của hồ sơ. Một Virtual Key và một tag agent bao cả hai.
+
+Ví dụ: model đầu `dms-studio` → `gemini/gemini-3.5-flash-lite` (API key), thêm model `dms-vertex` → `vertex_ai/gemini-3.5-flash-lite` (Vertex service account). Agent chọn đường bằng tên model gửi lên.
+
+Kiểm tra kết nối gọi một model cho mỗi khoá. Hồ sơ toàn wildcard cần một model thử cho mỗi khoá, ngăn cách bằng dấu phẩy.
+
+Sổ ghi đường của từng lượt ở `fact_call.provider_route` (`vertex`, `ai_studio` hoặc tên provider); tab Provider & Model có bảng "Theo đường provider". Lượt agent gọi thẳng Google, không qua Gateway, không có trong bảng.

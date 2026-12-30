@@ -202,7 +202,17 @@ BASE_SQL = """
            CASE WHEN (metadata->'usage_object'->'completion_tokens_details'->>'reasoning_tokens') IS NULL
                      THEN NULL
                 ELSE (metadata->'usage_object'->'completion_tokens_details'->>'reasoning_tokens')::bigint > 0
-                END
+                END,
+           -- Duong provider cua luot goi. Vertex express di bang provider `gemini`
+           -- tren endpoint Vertex, nen phai doc ca `api_base`; `api_base` chi de
+           -- phan loai, khong luu. Khong doan tu ten model: bi danh cung co the
+           -- mang tien to `gemini/`.
+           CASE WHEN custom_llm_provider = 'vertex_ai'
+                  OR (custom_llm_provider = 'gemini'
+                      AND position('aiplatform.googleapis.com' in COALESCE(api_base, '')) > 0)
+                     THEN 'vertex'
+                WHEN custom_llm_provider = 'gemini' THEN 'ai_studio'
+                ELSE NULLIF(custom_llm_provider, '') END
       FROM "LiteLLM_SpendLogs"
      WHERE status IS NOT NULL
 """
@@ -212,7 +222,7 @@ COLUMNS = ["call_id", "agent_id", "ts_raw", "tz_confirmed", "ts_local",
            "completion_tokens", "total_tokens", "cached_tokens",
            "source", "cost_usd", "duration_ms", "outcome", "error_code",
            "raw_model", "virtual_key_id", "cache_hit",
-           "output_modality", "thinking_enabled"]
+           "output_modality", "thinking_enabled", "provider_route"]
 
 # Khoa quan tri chung. LiteLLM ghi THANG chuoi nay vao `api_key`, khong bam -
 # nen cot nguon tron hai loai gia tri. Xem COMMENT cua fact_call.virtual_key_id.
@@ -376,7 +386,7 @@ def build_rows(ledger, agent_by_code, models, directory, anchors, units,
          prompt_tokens, completion_tokens, total_tokens,
          cached_tokens, cost_usd, outcome, duration_ms, error_code,
          virtual_key_id, cache_hit, cache_hit_unknown,
-         output_modality, modality_unknown, thinking_enabled) in ledger:
+         output_modality, modality_unknown, thinking_enabled, provider_route) in ledger:
 
         # BẪY 7: BẢN SAO CỦA CÚ CACHE HIT. Bỏ TRƯỚC mọi bước khác, và bỏ CÓ TÊN.
         #
@@ -565,7 +575,7 @@ def build_rows(ledger, agent_by_code, models, directory, anchors, units,
             completion_tokens, total_tokens, cached_tokens,
             SOURCE, cost_usd, duration_ms, outcome, error_code,
             model, virtual_key_id, cache_hit,
-            output_modality, thinking_enabled,
+            output_modality, thinking_enabled, provider_route,
         ))
     # Tra ca `dropped_tokens` / `dropped_ids`: bao cao phai noi duoc BO BAO NHIEU TOKEN va
     # BO DONG NAO, khong chi bo bao nhieu dong.
@@ -689,7 +699,8 @@ def load(args, cn, ph, gw_cn):
                         # NULL VINH VIEN, va bang chi day len tu luot goi
                         # MOI - dung cai bay da mac 31/08 voi duration_ms.
                         " output_modality  = EXCLUDED.output_modality,"
-                        " thinking_enabled = EXCLUDED.thinking_enabled")
+                        " thinking_enabled = EXCLUDED.thinking_enabled,"
+                        " provider_route = EXCLUDED.provider_route")
         cn.commit()
         after = connect.query_one(
             cn, f"SELECT COUNT(*) FROM fact_call WHERE source = '{SOURCE}'")[0]

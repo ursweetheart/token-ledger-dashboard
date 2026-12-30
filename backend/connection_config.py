@@ -19,6 +19,8 @@ VERTEX_FIELDS = {'auth_type', 'vertex_project', 'vertex_location'}
 AUTH_PREFIX = {'vertex_express': 'gemini', 'vertex_sa': 'vertex_ai'}
 VERTEX_EXPRESS_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google'
 VERTEX_KEY_MOUNT = '/app/vertex-keys'
+# A model entry with any of these carries its own credential instead of the profile's.
+ENTRY_CREDENTIAL = VERTEX_FIELDS | {'secret_ref'}
 # Both end up inside a Google URL: no dots or slashes.
 VERTEX_ID = re.compile(r'[a-z0-9-]{1,63}\Z')
 # `GET /api/gateway-connections/catalog` shares the shape of `GET /{code}`.
@@ -60,6 +62,31 @@ def routable_catalog(cost_map, providers):
 
 def concrete_alias(p):
     return next((m['alias'] for m in p['models'] if not is_wildcard(m)), None)
+
+
+def credential(p, model):
+    """(auth_type, secret_ref, vertex_project, vertex_location) that serves a model entry."""
+    source = model if ENTRY_CREDENTIAL & set(model) else p
+    return (source.get('auth_type', 'api_key'), source.get('secret_ref'),
+            source.get('vertex_project'), source.get('vertex_location'))
+
+
+def verification_plan(p, requested, catalog):
+    """One (model to call, alias of the route expected to serve it) per distinct credential.
+
+    `requested` holds comma-separated concrete models for wildcard-only credentials.
+    """
+    wanted = [w.strip() for w in (requested or '').split(',') if w.strip()]
+    groups = {}
+    for m in p['models']:
+        groups.setdefault(credential(p, m), []).append(m)
+    plan = []
+    for models in groups.values():
+        only = {**p, 'models': models}
+        match = next((w for w in wanted if w.split('/', 1)[0] in
+                      {m['upstream'].split('/', 1)[0] for m in models}), None)
+        plan.append(verification_model(only, match, None if concrete_alias(only) else catalog()))
+    return plan
 
 
 def verification_model(p, requested, catalog):
@@ -129,30 +156,35 @@ def validate_budget(value):
     return {'mode': 'finite', 'usd': float(amount)}
 
 
+def check_credential(target, label=''):
+    """Validate and normalise the authentication fields of a profile or a model entry."""
+    auth = target.get('auth_type', 'api_key')
+    if auth not in ('api_key', *AUTH_PREFIX):
+        raise ValueError(f'{label}auth_type: choose api_key, vertex_express or vertex_sa')
+    if auth == 'api_key':
+        target.pop('auth_type', None)
+    if auth == 'vertex_sa':
+        target['vertex_location'] = target.get('vertex_location') or 'global'
+        for field in ('vertex_project', 'vertex_location'):
+            if not isinstance(target.get(field), str) or not VERTEX_ID.fullmatch(target[field]):
+                raise ValueError(f'{label}{field}: lowercase letters, digits and hyphens only')
+    elif 'vertex_project' in target or 'vertex_location' in target:
+        raise ValueError(f'{label}vertex_project/vertex_location: only for vertex_sa')
+    if not isinstance(target.get('secret_ref'), str) or not REF.fullmatch(target['secret_ref']):
+        raise ValueError(f'{label}secret_ref: invalid opaque reference')
+
+
 def validate_profile(value):
     if not isinstance(value, dict) or set(value) - FIELDS - VERTEX_FIELDS or FIELDS - set(value):
         raise ValueError('profile: missing or unknown fields')
     p = deepcopy(value)
-    auth = p.get('auth_type', 'api_key')
-    if auth not in ('api_key', *AUTH_PREFIX):
-        raise ValueError('auth_type: choose api_key, vertex_express or vertex_sa')
-    if auth == 'api_key':
-        p.pop('auth_type', None)
-    if auth == 'vertex_sa':
-        p['vertex_location'] = p.get('vertex_location') or 'global'
-        for field in ('vertex_project', 'vertex_location'):
-            if not isinstance(p.get(field), str) or not VERTEX_ID.fullmatch(p[field]):
-                raise ValueError(f'{field}: lowercase letters, digits and hyphens only')
-    elif 'vertex_project' in p or 'vertex_location' in p:
-        raise ValueError('vertex_project/vertex_location: only for vertex_sa')
+    check_credential(p)
     row = registry_row(p)
     parse_config(yaml.safe_dump({'version': 1, 'agents': [row]}))
     if p['code'] in RESERVED_CODES:
         raise ValueError(f'code: "{p["code"]}" is reserved')
     p['name'] = p['name'].strip()
     p['reporting_start_date'] = date.fromisoformat(str(p['reporting_start_date'])).isoformat()
-    if not isinstance(p['secret_ref'], str) or not REF.fullmatch(p['secret_ref']):
-        raise ValueError('secret_ref: invalid opaque reference')
     # None = no Gateway-side limit; the provider's own API quota still applies upstream.
     for field in ('rpm', 'tpm'):
         if p[field] is not None and (type(p[field]) is not int or p[field] <= 0):
@@ -164,7 +196,8 @@ def validate_profile(value):
         raise ValueError('models: choose 1 to 20 explicit routes')
     aliases = set()
     for model in models:
-        if not isinstance(model, dict) or set(model) != {'alias', 'upstream'}:
+        if (not isinstance(model, dict) or not {'alias', 'upstream'} <= set(model)
+                or set(model) - {'alias', 'upstream'} - ENTRY_CREDENTIAL):
             raise ValueError('models: each entry requires alias and upstream')
         for field in ('alias', 'upstream'):
             text = model[field]
@@ -174,10 +207,13 @@ def validate_profile(value):
         provider, _, rest = model['upstream'].partition('/')
         if not provider or not rest or '*' in provider or ('*' in rest and rest != '*'):
             raise ValueError('models.upstream: use <provider>/<model> or <provider>/*')
+        if ENTRY_CREDENTIAL & set(model):
+            check_credential(model, f'models ({model["alias"]}) ')
+        auth = credential(p, model)[0]
         if auth in AUTH_PREFIX and provider != AUTH_PREFIX[auth]:
-            raise ValueError(f'models.upstream: {auth} needs {AUTH_PREFIX[auth]}/ models')
+            raise ValueError(f'models.upstream ({model["alias"]}): {auth} needs {AUTH_PREFIX[auth]}/ models')
         if auth == 'api_key' and provider == 'vertex_ai':
-            raise ValueError('models.upstream: vertex_ai/ needs the vertex_sa authentication type')
+            raise ValueError(f'models.upstream ({model["alias"]}): vertex_ai/ needs the vertex_sa authentication type')
         # How LiteLLM maps `*` between two different patterns is unmeasured on the pinned image.
         if ('*' in model['alias'] or rest == '*') and model['alias'] != model['upstream']:
             raise ValueError('models.alias: a provider wildcard alias must equal its upstream')
@@ -220,13 +256,14 @@ def render_routes(original, profiles, ownership):
             rid = route_id(p['code'], model['alias'])
             if rid in actual_ids and rid not in owned_ids:
                 raise Conflict('Managed route ID collides with unmanaged configuration')
-            if p.get('auth_type') == 'vertex_sa':
-                params = {'model': model['upstream'], 'vertex_project': p['vertex_project'],
-                          'vertex_location': p['vertex_location'],
-                          'vertex_credentials': f"{VERTEX_KEY_MOUNT}/{p['secret_ref']}.json"}
+            auth, secret_ref, project, location = credential(p, model)
+            if auth == 'vertex_sa':
+                params = {'model': model['upstream'], 'vertex_project': project,
+                          'vertex_location': location,
+                          'vertex_credentials': f"{VERTEX_KEY_MOUNT}/{secret_ref}.json"}
             else:
-                params = {'model': model['upstream'], 'api_key': 'os.environ/' + p['secret_ref']}
-                if p.get('auth_type') == 'vertex_express':
+                params = {'model': model['upstream'], 'api_key': 'os.environ/' + secret_ref}
+                if auth == 'vertex_express':
                     params['api_base'] = VERTEX_EXPRESS_BASE
             params.update({f: p[f] for f in ('rpm', 'tpm') if p[f] is not None})
             params['tags'] = [p['code']]

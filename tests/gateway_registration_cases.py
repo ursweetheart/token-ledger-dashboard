@@ -174,13 +174,16 @@ def source_fixture(dsn):
     query(dsn, '''CREATE TABLE "LiteLLM_SpendLogs" (
         request_id text PRIMARY KEY,"startTime" timestamp,model text,end_user text,
         request_tags jsonb,prompt_tokens bigint,completion_tokens bigint,total_tokens bigint,
-        metadata jsonb,status text,request_duration_ms integer,api_key text,cache_hit text)''')
+        metadata jsonb,status text,request_duration_ms integer,api_key text,cache_hit text,
+        custom_llm_provider text DEFAULT '',api_base text DEFAULT '')''')
 
 
 def source_row(dsn, call_id, code, identity, timestamp="2026-09-02 01:00:00", status="success"):
     import json
     tags = code if isinstance(code, list) else ([code] if code else [])
-    query(dsn, '''INSERT INTO "LiteLLM_SpendLogs" VALUES
+    query(dsn, '''INSERT INTO "LiteLLM_SpendLogs"
+        (request_id,"startTime",model,end_user,request_tags,prompt_tokens,completion_tokens,total_tokens,
+         metadata,status,request_duration_ms,api_key,cache_hit) VALUES
         (%s,%s,'test/model',%s,%s,10,20,30,%s,%s,120,'fixture-key','False')''',
         (call_id, timestamp, identity, json.dumps(tags),
          json.dumps({"cost_breakdown": {"total_cost": "0.001"},
@@ -341,7 +344,9 @@ def test_upgrade_preserves_legacy_and_grants(database, tmp_path):
     after = snapshot(dsn)
     for table in before:
         if table != "alembic_version":
-            assert after[table] == before[table], table
+            # 019 adds one empty column; every old value must be untouched.
+            rows = [(r[0].replace(',"provider_route":null', ''),) for r in after[table]]
+            assert rows == before[table], table
     assert set(grants) <= set(query(dsn, "SELECT table_name,privilege_type FROM information_schema.role_table_grants WHERE grantee='api_readonly'"))
     assert query(dsn, "SELECT has_table_privilege('api_readonly','gateway_agent_registry','SELECT'),has_table_privilege('api_readonly','gateway_agent_registry','INSERT')") == [(True, False)]
     with pytest.raises(ValueError, match="legacy agent"):
@@ -531,3 +536,29 @@ def test_api_duplicate_external_ids_and_filter_boundaries(database, monkeypatch)
     alice_rows = [r for r in res_all["rows"] if r["external_user_id"] == "Alice"]
     assert len(alice_rows) == 2
     assert {r["agent_id"] for r in alice_rows} == {a1, a2}
+
+
+def test_each_call_records_its_provider_route(database, monkeypatch):
+    from backend import store
+    dsn = database
+    source_fixture(dsn)
+    apply(dsn, config("routes", "single"))
+    express = "https://aiplatform.googleapis.com/v1/publishers/google"
+    cases = {"sa": ("vertex_ai", "", "vertex"), "express": ("gemini", express, "vertex"),
+             "studio": ("gemini", "https://generativelanguage.googleapis.com", "ai_studio"),
+             "other": ("anthropic", "", "anthropic"), "unrouted": ("", "", None)}
+    for call_id, (provider, base, _) in cases.items():
+        source_row(dsn, call_id, "routes", "svc.routes")
+        query(dsn, 'UPDATE "LiteLLM_SpendLogs" SET custom_llm_provider=%s, api_base=%s, model=%s '
+                   'WHERE request_id=%s', (provider, base, "gemini/dms-vertex", call_id))
+    monkeypatch.setattr(lg.connect, "GATEWAY_DSN", dsn)
+    assert lg.main(["--db", dsn, "--gateway-db", dsn]) == 0
+    stored = dict(query(dsn, "SELECT call_id, provider_route FROM fact_call WHERE source='gateway'"))
+    assert stored == {k: v[2] for k, v in cases.items()}
+    cn = lg.connect.open_db(dsn)[0]
+    try:
+        routes = store.performance(cn, "%s", "2026-09-01", "2026-09-30")["routes"]
+    finally:
+        cn.close()
+    assert {r["route"]: r["calls"] for r in routes} == {"vertex": 2, "ai_studio": 1, "anthropic": 1, "unknown": 1}
+    assert sum(r["total_tokens"] for r in routes) == 150

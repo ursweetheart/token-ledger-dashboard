@@ -90,7 +90,7 @@ def main():
         for name,value in {'code':'browser-agent','name':'Trợ lý kiểm thử','reporting_start_date':'2026-09-26',
                            'secret_ref':'KEY_MANAGED_TEST','alias':'test','upstream':'gemini/test'}.items():
             form.locator(f'[name={name}]').fill(value)
-        panel.get_by_role('button',name='Thêm model',exact=True).click()
+        panel.get_by_role('button',name='Thêm model',exact=True).click()  # vi-ok: UI text the check matches
         form.locator('[data-model-field=alias]').fill('test-two')
         form.locator('[data-model-field=upstream]').fill('gemini/test-two')
         # 4.1: there is no separate save button any more.
@@ -191,6 +191,27 @@ def main():
         assert set(options())=={'gemini/*','gemini/test'}
         form.locator('[name=auth_type]').select_option('api_key')
         assert 'vertex_ai/*' not in options()
+        # A second route with its own Vertex credential, beside the API key model.
+        for name,value in {'secret_ref':'KEY_MANAGED_TEST','alias':'studio','upstream':'gemini/test'}.items():
+            form.locator(f'[name={name}]').fill(value)
+        panel.get_by_role('button',name='Thêm model',exact=True).click()  # vi-ok: UI text the check matches
+        row=page.locator('#connection-extra-models > .connection-extra-model').last
+        row.locator('[data-model-field=auth_type]').select_option('vertex_sa')
+        assert set(row.locator('datalist option').evaluate_all('(os) => os.map(o => o.value)'))=={'vertex_ai/*'}
+        row.locator('input[type=file]').set_input_files(files=[{'name':'sa.json','mimeType':'application/json','buffer':b'{}'}])
+        page.wait_for_function("document.querySelector('[data-model-field=vertex_project]').value==='my-project'")
+        row.locator('[data-model-field=alias]').fill('vertex'); row.locator('[data-model-field=upstream]').fill('vertex_ai/test')
+        preview_now('[vertex_sa …FILE]')
+        assert profile['draft']['models']==[{'alias':'studio','upstream':'gemini/test'},
+            {'alias':'vertex','upstream':'vertex_ai/test','secret_ref':'KEY_MANAGED_FILE','auth_type':'vertex_sa',
+             'vertex_project':'my-project','vertex_location':'global'}]
+        form.locator('[name=auth_type]').select_option('vertex_express')  # the row keeps its own credential
+        assert row.locator('[data-model-field=secret_ref]').input_value()=='KEY_MANAGED_FILE'
+        form.locator('[name=auth_type]').select_option('api_key')
+        row.get_by_role('button',name='Bỏ model',exact=True).click()  # vi-ok: UI text the check matches
+        for name,value in {'secret_ref':'KEY_MANAGED_TEST','alias':'studio','upstream':'gemini/test'}.items():
+            form.locator(f'[name={name}]').fill(value)
+        preview_now('studio → gemini/test')
         # 4.9: the two credential fields ask the browser not to fill saved passwords.
         for selector in ('#connection-provider-key','#connection-test [name=virtual_key]'):
             assert page.locator(selector).get_attribute('autocomplete')=='new-password', selector
