@@ -122,3 +122,19 @@ def test_health_shipped_config_loads():
     sys.path.insert(0,str(root/'scripts'))
     import watch_agents
     assert 'ralli' in watch_agents.load_config(root/'config'/'agent-health.yaml')
+
+
+def test_save_refuses_an_invented_model_name(monkeypatch):
+    from backend.connection_store import ConnectionStore
+    saved=[]
+    def profile(self,code): raise KeyError(code)
+    monkeypatch.setattr(ConnectionStore,'profile',profile)
+    monkeypatch.setattr(ConnectionStore,'save',lambda self,value,revision,actor: saved.append(value) or {})
+    body={'expected_revision':0,'profile':{'code':'new-agent','name':'New','user_mode':'single',
+          'reporting_start_date':'2026-09-26','active':True,'secret_ref':'KEY_MANAGED_TEST',
+          'models':[{'alias':'short','upstream':'gemini/test'}],'budget':{'mode':'finite','usd':1},
+          'quota_response_mode':'batch'}}
+    refused=health_client().post('/api/gateway-connections',json=body,headers=ADMIN)
+    assert refused.status_code==422 and 'gemini/test' in refused.json()['detail'] and not saved
+    body['profile']['models']=[{'upstream':'gemini/test'}]
+    assert health_client().post('/api/gateway-connections',json=body,headers=ADMIN).status_code==200 and len(saved)==1

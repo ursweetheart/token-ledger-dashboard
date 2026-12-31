@@ -88,10 +88,10 @@ def main():
         assert set(options())=={'gemini/*','gemini/test'}
         page.locator('#connection-provider').select_option('')
         for name,value in {'code':'browser-agent','name':'Trợ lý kiểm thử','reporting_start_date':'2026-09-26',
-                           'secret_ref':'KEY_MANAGED_TEST','alias':'test','upstream':'gemini/test'}.items():
+                           'secret_ref':'KEY_MANAGED_TEST','upstream':'gemini/test'}.items():
             form.locator(f'[name={name}]').fill(value)
         panel.get_by_role('button',name='Thêm model',exact=True).click()  # vi-ok: UI text the check matches
-        form.locator('[data-model-field=alias]').fill('test-two')
+        assert form.locator('[name=alias]').count()==0 and form.locator('[data-model-field=alias]').count()==0
         form.locator('[data-model-field=upstream]').fill('gemini/test-two')
         # 4.1: there is no separate save button any more.
         assert panel.get_by_role('button',name='Lưu bản nháp',exact=True).count()==0  # vi-ok: UI text the check matches
@@ -167,7 +167,7 @@ def main():
         page.locator('#connection-vertex-file').set_input_files(files=[{'name':'sa.json','mimeType':'application/json','buffer':b'{"type":"service_account"}'}])
         page.get_by_text('a@my-project.iam.gserviceaccount.com',exact=False).wait_for()
         assert form.locator('[name=vertex_project]').input_value()=='my-project'
-        form.locator('[name=alias]').fill('vertex-test'); form.locator('[name=upstream]').fill('vertex_ai/test')
+        form.locator('[name=upstream]').fill('vertex_ai/test')
         preview_now('Kiểu xác thực: api_key → vertex_sa')  # vi-ok: UI text the check matches
         assert page.get_by_text('a@my-project.iam.gserviceaccount.com',exact=False).is_visible()  # survives the save
         assert profile['draft']['secret_ref']=='KEY_MANAGED_FILE' and profile['draft']['vertex_location']=='global'
@@ -192,7 +192,7 @@ def main():
         form.locator('[name=auth_type]').select_option('api_key')
         assert 'vertex_ai/*' not in options()
         # A second route with its own Vertex credential, beside the API key model.
-        for name,value in {'secret_ref':'KEY_MANAGED_TEST','alias':'studio','upstream':'gemini/test'}.items():
+        for name,value in {'secret_ref':'KEY_MANAGED_TEST','upstream':'gemini/test'}.items():
             form.locator(f'[name={name}]').fill(value)
         panel.get_by_role('button',name='Thêm model',exact=True).click()  # vi-ok: UI text the check matches
         row=page.locator('#connection-extra-models > .connection-extra-model').last
@@ -200,18 +200,28 @@ def main():
         assert set(row.locator('datalist option').evaluate_all('(os) => os.map(o => o.value)'))=={'vertex_ai/*'}
         row.locator('input[type=file]').set_input_files(files=[{'name':'sa.json','mimeType':'application/json','buffer':b'{}'}])
         page.wait_for_function("document.querySelector('[data-model-field=vertex_project]').value==='my-project'")
-        row.locator('[data-model-field=alias]').fill('vertex'); row.locator('[data-model-field=upstream]').fill('vertex_ai/test')
+        row.locator('[data-model-field=upstream]').fill('vertex_ai/test')
         preview_now('[vertex_sa …FILE]')
-        assert profile['draft']['models']==[{'alias':'studio','upstream':'gemini/test'},
-            {'alias':'vertex','upstream':'vertex_ai/test','secret_ref':'KEY_MANAGED_FILE','auth_type':'vertex_sa',
+        assert profile['draft']['models']==[{'alias':'gemini/test','upstream':'gemini/test'},
+            {'alias':'vertex_ai/test','upstream':'vertex_ai/test','secret_ref':'KEY_MANAGED_FILE','auth_type':'vertex_sa',
              'vertex_project':'my-project','vertex_location':'global'}]
         form.locator('[name=auth_type]').select_option('vertex_express')  # the row keeps its own credential
         assert row.locator('[data-model-field=secret_ref]').input_value()=='KEY_MANAGED_FILE'
         form.locator('[name=auth_type]').select_option('api_key')
         row.get_by_role('button',name='Bỏ model',exact=True).click()  # vi-ok: UI text the check matches
-        for name,value in {'secret_ref':'KEY_MANAGED_TEST','alias':'studio','upstream':'gemini/test'}.items():
+        for name,value in {'secret_ref':'KEY_MANAGED_TEST','upstream':'gemini/test'}.items():
             form.locator(f'[name={name}]').fill(value)
+        preview_now('gemini/test')
+        # A profile saved under another name keeps it, and says so, until its model changes.
+        profile['draft']['models'][0]['alias']='studio'
+        panel.get_by_role('button',name='Tải lại',exact=True).click()  # vi-ok: UI text the check matches
+        page.locator('#connection-saved-name').get_by_text('"studio"',exact=False).wait_for()
         preview_now('studio → gemini/test')
+        assert profile['draft']['models']==[{'alias':'studio','upstream':'gemini/test'}]
+        form.locator('[name=upstream]').fill('gemini/test-two')
+        assert page.locator('#connection-saved-name').is_hidden()
+        preview_now('gemini/test-two')
+        assert profile['draft']['models']==[{'alias':'gemini/test-two','upstream':'gemini/test-two'}]
         # 4.9: the two credential fields ask the browser not to fill saved passwords.
         for selector in ('#connection-provider-key','#connection-test [name=virtual_key]'):
             assert page.locator(selector).get_attribute('autocomplete')=='new-password', selector
@@ -313,12 +323,12 @@ def added_routes_check(context):
     routes.first.wait_for()
     assert 'Google AI Studio' in routes.first.inner_text() and routes.first.locator('input, button').count() == 0
     form = page.locator('#connection-form')
-    for name in ('code', 'name', 'alias', 'budget_usd'):
+    for name in ('code', 'name', 'budget_usd'):
         assert form.locator(f'[name={name}]').is_hidden(), name
     assert page.locator('#connection-issue').is_hidden()
     # No name box: the agent calls the model by its own name, and a key file defaults to all of Vertex.
     model, auth = form.locator('[data-model-field=upstream]'), form.locator('[data-model-field=auth_type]')
-    assert form.locator('[data-model-field=alias]').is_hidden()
+    assert form.locator('[data-model-field=alias]').count() == 0
     auth.select_option('vertex_sa')
     assert model.input_value() == 'vertex_ai/*'
     auth.select_option('api_key')

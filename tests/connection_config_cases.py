@@ -3,7 +3,7 @@ import copy
 import re
 import unittest
 import pytest
-from backend.connection_config import (validate_profile, render_routes, render_registry,
+from backend.connection_config import (check_new_names, validate_profile, render_routes, render_registry,
     quota_metadata, integration_template, Conflict, load_yaml, deployment_env_digest,
     routable_catalog, verification_model, verification_plan, route_id)
 
@@ -276,3 +276,23 @@ class AddedRoutesTests(unittest.TestCase):
         registry = {'version': 1, 'agents': []}
         self.assertEqual(render_registry(registry, [self.added()])['agents'], [])
 
+
+
+class UpstreamNameTests(unittest.TestCase):
+    def named(self, *models):
+        p = profile()
+        p['models'] = [dict(m) for m in models]
+        return p
+
+    def test_a_route_is_named_after_its_model_for_any_provider(self):
+        for upstream in ('gemini/test', 'anthropic/*', 'openrouter/google/test', 'brand-new/model-1'):
+            self.assertEqual(validate_profile(self.named({'upstream': upstream}))['models'][0]['alias'], upstream)
+
+    def test_an_invented_name_is_refused_and_a_saved_one_survives(self):
+        old = self.named({'alias': 'tap-flash-lite', 'upstream': 'gemini/test'})
+        with self.assertRaisesRegex(ValueError, 'the agent calls "gemini/test"'):
+            check_new_names(validate_profile(old), [None, None])
+        check_new_names(validate_profile(old), [None, old])
+        moved = self.named({'alias': 'tap-flash-lite', 'upstream': 'gemini/other'})
+        with self.assertRaisesRegex(ValueError, 'models.alias'):
+            check_new_names(validate_profile(moved), [old, old])
