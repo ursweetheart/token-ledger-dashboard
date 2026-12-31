@@ -426,7 +426,12 @@
       if (!a.has_google_source) noBilling[tenAgent(a.name)] = true;
     });
 
-    return { days: days, dayOrder: dayOrder, pricing: pricing,
+    var routes = (perf.routes || []).map(function (x) {
+      return { day: x.day, a: agentName[x.agent_id] || ("#" + x.agent_id), route: x.route,
+               r: x.calls || 0, tokens: x.total_tokens || 0, cost: x.cost_usd || 0 };
+    });
+
+    return { days: days, dayOrder: dayOrder, pricing: pricing, routes: routes,
              pricingById: pricingById, modelNameById: modelNameById,
              units: tree.units, canonicalUnitOf: tree.canonicalOf,
              noBillingAgents: noBilling,

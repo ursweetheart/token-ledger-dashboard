@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import connect  # noqa: E402
+import history  # noqa: E402
 import logs  # noqa: E402
 
 log = logs.get_logger("load_ralli")
@@ -81,6 +82,8 @@ def main() -> None:
     # xuong canh bao; so dong, token, cached va dinh dang van phai khop.
     p.add_argument("--allow-unit-mismatch", action="store_true",
                    help="Load even if the unresolvable-unit count differs from the app's own count")
+    p.add_argument("--accept-removed", action="store_true",
+                   help="Replace a day even when the file dropped calls of it")
     args = p.parse_args()
 
     cn, dc = connect.open_db(args.db)
@@ -152,12 +155,17 @@ def main() -> None:
     # load_gateway.py nap); DELETE khong loc truoc day xoa sach ca phan do, va chay
     # le file nay se lam mat so Gateway cho toi khi nap lai toan bo so LiteLLM.
     own = f"source = 'app' AND agent_id = {RALLI}"
-    cur.execute(f"DELETE FROM fact_call WHERE {own}")
-    cur.executemany(
-        f"INSERT INTO fact_call (call_id, agent_id, ts_raw, tz_confirmed,"
-        f" ts_local, user_id, account_id, unit_id, model_id, function_code, prompt_tokens,"
-        f" completion_tokens, total_tokens, cached_tokens, record_format)"
-        f" VALUES ({','.join([dc] * 15)})", records)
+    blocks = history.replace_blocks(
+        cn, "fact_call",
+        ["call_id", "agent_id", "ts_raw", "tz_confirmed", "ts_local", "user_id",
+         "account_id", "unit_id", "model_id", "function_code", "prompt_tokens",
+         "completion_tokens", "total_tokens", "cached_tokens", "record_format"],
+        records, block=["day"], identity=["call_id"], scope=own,
+        block_sql={"day": "substr(ts_local::text, 1, 10)", "day:from": "ts_local"},
+        accept_removed=args.accept_removed)
+    # From here on the checks look only at the days that this file replaced.
+    own += " AND substr(ts_local::text, 1, 10) IN (%s)" % ",".join(
+        f"'{d}'" for (d,) in sorted(blocks))
 
     n, tok = connect.query_one(cn, f"SELECT COUNT(*), SUM(total_tokens) FROM fact_call WHERE {own}")
     missing_cached = connect.query_one(

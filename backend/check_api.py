@@ -194,7 +194,9 @@ def against_database(c: Check, base: str) -> None:
         db_cost = float(db_cost or 0) + float(gw_cost or 0)
         db_tokens = connect.query_one(cn, "SELECT SUM(total_tokens) FROM usage_resolved")[0]
         n_accounts = connect.query_one(
-            cn, "SELECT COUNT(*) FROM account WHERE kind='real'")[0]
+            cn, "SELECT COUNT(*) FROM account WHERE kind='real' AND (account_id IN"
+                " (SELECT account_id FROM dim_user WHERE found_in='directory')"
+                " OR account_id IN (SELECT account_id FROM fact_usage_daily))")[0]
         n_units = connect.count_rows(cn, "dim_unit")
 
     rows = get(base, f"/api/usage?start={START}&end={END}")["rows"]
@@ -208,13 +210,13 @@ def against_database(c: Check, base: str) -> None:
     cat = get(base, "/api/catalog")
     c.expect(len(cat["units"]) == n_units, "Unit count matches",
              f"{len(cat['units'])} != {n_units}")
-    # Mẫu số lấy từ `kind='real'` - CÙNG điều kiện mà store.accounts() dùng.
+    # Mẫu số lấy CÙNG điều kiện mà store.accounts() dùng.
     # Nghĩa là phép kiểm này soi gương chính bản cài đặt: sửa cả hai chỗ cho
     # khớp nhau thì nó vẫn xanh. Phép kiểm khẳng định TÍNH CHẤT nằm ở
     # directory_is_people_only() bên dưới, và đó là chỗ nói rõ dòng nào lọt.
     n_api = len(get(base, "/api/accounts")["rows"])
     c.expect(n_api == n_accounts, "Account count matches",
-             f"api {n_api} != db {n_accounts} (db counts kind='real')")
+             f"api {n_api} != db {n_accounts} (same filter as store.accounts)")
 
     # Cột "số này từ đâu ra" phải có thật, không chỉ có trong tài liệu.
     missing = [k for k in ("token_source", "call_source", "token_estimated")

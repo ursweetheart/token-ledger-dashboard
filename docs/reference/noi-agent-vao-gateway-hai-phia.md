@@ -290,8 +290,6 @@ không được phép gọi ra ngoài. Quên bước này là **bench không lê
   litellm_params:
     model: <tên upstream thật>
     api_key: os.environ/KEY_<MÃ_AGENT>
-    rpm: 15
-    tpm: 1000000
     tags: ["<mã agent>"]
 ```
 
@@ -313,7 +311,6 @@ Bốn điều phải nhớ:
 - Kiểm `enable_tag_filtering: true` còn trong `router_settings`. Mặc định của LiteLLM là
   **tắt**; khi tắt thì `tags` bị bỏ qua hoàn toàn, im lặng: request vẫn 200, token vẫn đúng,
   chỉ **khoá project là chọn gần như ngẫu nhiên**.
-- Đặt `rpm` / `tpm` cho tuyến mới. Hạn mức này dùng chung qua Redis nên hai instance đếm chung.
 
 > **Muốn agent gọi bằng một tên model cũ thì khai TUYẾN THẬT mang tên đó, đừng dùng
 > `model_group_alias`.** Bí danh nhóm được giải **trước** và ghi đè `model`, nên tuyến thật sẽ
@@ -379,8 +376,7 @@ Toàn bộ biến hạn mức, tất cả đều trong `.env` của repo này:
 | `QUOTA_BLOCK_MESSAGE` | câu mặc định trong `quota_hook.py` | câu người dùng cuối đọc khi bị chặn |
 | `QUOTA_WATCH_EVERY_SECONDS` | `300` | nhịp kiểm của dịch vụ `quota-watch` |
 | `QUOTA_DISABLED` | rỗng | `1` = tắt hẳn hai endpoint hạn mức của backend |
-| `GATEWAY_BASE_URL` | `http://litellm-1:4000` | địa chỉ backend gọi để sửa hạn mức. **Thẳng vào litellm**, không qua `gateway-lb` |
-| `LITELLM_MASTER_KEY` | — | backend cần để ghi `metadata` của khoá. Thiếu thì **backend không khởi động**, trừ khi `QUOTA_DISABLED=1` |
+| `CONNECTIONS_ENABLED`, `CONNECTION_WORKER_URL`, `CONNECTION_WORKER_KEY` | tắt | từ 16/11/2026 backend và `quota-watch` **không còn giữ `LITELLM_MASTER_KEY`**; chúng nhờ Connection worker đọc/sửa hạn mức. Thiếu ba biến này hoặc worker tắt thì tab Setting trả 503 — xem `quota-internals.md` mục 8 |
 
 **Khai agent vào `QUOTA_CHAT_TAGS` hay không quyết định nó nhận gì khi hết tiền:**
 
@@ -506,7 +502,7 @@ Dựng một lần, dùng chung cho mọi agent. Nối agent mới **không** ph
 
 | Thành phần | Vai trò |
 |---|---|
-| Redis primary + replica + 3 Sentinel | giữ bộ đếm `rpm`/`tpm` dùng chung và cache khoá cho cả hai instance |
+| Redis primary + replica + 3 Sentinel | giữ bộ đếm mức dùng cho định tuyến và cache khoá cho cả hai instance |
 | `gateway-lb` (nginx) | cân bằng tải, chặn đường, kết thúc TLS |
 | Chứng chỉ TLS trong `docker/gateway/tls/` | `.crt`/`.key` **không lên git**, xem README trong thư mục đó |
 | `gateway-db-init`, `gateway-readonly-init` | tạo database `litellm` và vai chỉ-đọc |

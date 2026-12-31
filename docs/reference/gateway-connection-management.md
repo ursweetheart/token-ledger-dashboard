@@ -43,6 +43,31 @@ Worker đọc Compose trong root cố định, sinh override ngoài repo cho `li
 - Hướng dẫn host/Docker chỉ là mẫu. Áp dụng endpoint/key/model/X-User vào agent server, giữ network default cùng gateway và recreate container.
 - Test Gateway cần Virtual Key thật nhập transient và chấp nhận khả năng có phí. Worker không lưu key thử và không retry request billable. Kết quả pending chờ log/ledger tối đa 60 giây, sau đó inconclusive nếu thiếu bằng chứng. Gateway verified không tự chứng minh external agent đã triển khai.
 
+## Vertex
+
+Ô **Kiểu xác thực** có ba lựa chọn. Hồ sơ cũ là `API key`.
+
+| Kiểu | Đưa vào | Model |
+|---|---|---|
+| API key | key của provider | mọi provider trừ `vertex_ai/` |
+| Vertex express | key `AQ.…` | `gemini/…`; worker tự thêm `api_base` của Vertex |
+| Vertex service account | file JSON (tối đa 16 KB), project, location (mặc định `global`) | `vertex_ai/…` |
+
+- File key nằm ở `.local/connections/vertex-keys/KEY_MANAGED_….json`, được mount read-only vào `/app/vertex-keys` của hai instance. Không commit, không chép đi nơi khác.
+- **Đổi key:** tải file mới lên, xem lại, áp dụng. File cũ được giữ để rollback; xoá tay sau khi chắc không còn hồ sơ nào dùng, và thu hồi key cũ bên Google Cloud.
+- Trang mở bằng HTTP từ máy khác sẽ không gửi file key.
+- Service account chỉ cần `roles/aiplatform.user`.
+
+## Cập nhật danh sách model và giá
+
+Chạy một lần cho mỗi database của Gateway, với cùng cấu hình của worker:
+
+```
+python scripts/connection_worker.py schedule-price-reload --config <file cấu hình worker>
+```
+
+LiteLLM lưu lịch trong database và mọi instance tự nạp lại mỗi 24 giờ. Huỷ bằng `DELETE /schedule/model_cost_map_reload`.
+
 ## Drift và phục hồi
 
 File/YAML/môi trường hoặc DB registry thay đổi ngoài worker làm preview/apply conflict. Reconciliation có hai bước qua endpoint `POST /api/gateway-connections/{code}/reconcile`: trước lấy review_hash với expected_revision, sau gửi lại accept_hash. Review nêu baseline cũ, hashes quan sát và registry/draft. Acknowledge không cấp ownership cho route unmanaged; nếu cần takeover agent/route legacy phải dùng change migration riêng. Sau acknowledge vẫn phải preview desired UI settings trước apply, vì name/active từ CLI có thể khác bản nháp.
@@ -63,3 +88,35 @@ Image `b7657e95b1650f75551404f62e134ae54dfc5740`:
 Đối chiếu request external qua UI yêu cầu request_id. Image pin hiện không giữ đủ provider-route và origin evidence trong SpendLogs, nên sau khi xác nhận tag/identity, kết quả vẫn inconclusive. Request do worker tạo bị nhận diện riêng và không được dùng để báo external-agent verified. Không có phép kiểm nào nới tiêu chí để biến thiếu bằng chứng thành success.
 
 Tắt feature/worker là rollback phần mềm; giữ schema, audit, registry và usage. Rollback cấu hình là operation có snapshot và kiểm chứng, không chỉ rollback UI.
+
+
+## Một agent, nhiều đường provider
+
+Mỗi model trong hồ sơ có thể mang kiểu xác thực và khoá riêng (ô "Kiểu xác thực của model này"); để "Như model đầu" thì dùng khoá của hồ sơ. Một Virtual Key và một tag agent bao cả hai.
+
+Ví dụ: model đầu `dms-studio` → `gemini/gemini-3.5-flash-lite` (API key), thêm model `dms-vertex` → `vertex_ai/gemini-3.5-flash-lite` (Vertex service account). Agent chọn đường bằng tên model gửi lên.
+
+Kiểm tra kết nối gọi một model cho mỗi khoá. Hồ sơ toàn wildcard cần một model thử cho mỗi khoá, ngăn cách bằng dấu phẩy.
+
+Sổ ghi đường của từng lượt ở `fact_call.provider_route` (`vertex`, `ai_studio` hoặc tên provider); tab Provider & Model có bảng "Theo đường provider". Lượt agent gọi thẳng Google, không qua Gateway, không có trong bảng.
+
+## Thêm tuyến cho agent đã cấu hình sẵn
+
+Dùng khi một agent đang chạy bằng tuyến viết tay (ví dụ `dms-feedback`) và cần thêm một đường nữa,
+chẳng hạn Vertex bên cạnh AI Studio. Tuyến đang chạy không bị sửa.
+
+1. Tab **Kết nối agent**, ô **Hồ sơ**, nhóm **Thêm tuyến cho agent có sẵn**, chọn agent.
+2. Xem bảng tuyến đang mang tag của agent.
+3. Chọn kiểu xác thực, nạp khoá của tuyến, điền **Model cho phép**. Agent gửi đúng tên này.
+   Chọn file service account thì ô tự điền `vertex_ai/*` (mọi model Vertex); gõ đè nếu chỉ cho một model.
+   Model không được trùng, hoặc khớp mẫu `*`, với tuyến agent đang gọi được.
+4. **4. Lưu thành bản nháp & xem lại**, rồi **5. Áp dụng**. Việc này ghi
+   `docker/gateway/config.gateway.yaml` (chú thích trong file không được giữ) và tạo lại hai instance Gateway.
+5. Ở mục **Key đang dùng của agent**, bấm **Cho phép <model>** nếu key của agent bị giới hạn theo tên model.
+6. Kiểm tra Gateway bằng key của agent, rồi đổi tên model trong ứng dụng.
+
+Gỡ: bấm biểu tượng thùng rác ở dòng tuyến đã thêm trong bảng, xem lại và áp dụng.
+
+Chế độ này không đăng ký agent, không cấp hay thu hồi key, không đặt ngân sách, và không chặn
+`rebuild_db.py` hay `load_org.py`.
+

@@ -39,8 +39,11 @@ def main():
                 if path=='gateway-connections':
                     route.fulfill(json={'profiles':[profile] if profile else [],'legacy':[]}); return
                 if path=='gateway-connections/catalog':
-                    route.fulfill(json={'providers':['anthropic','gemini'],
+                    route.fulfill(json={'providers':['anthropic','gemini','vertex_ai'],
                                         'models':{'anthropic':['anthropic/claude-haiku-4-5'],'gemini':['gemini/test']}}); return
+                if path=='gateway-connections/secrets/vertex':
+                    route.fulfill(json={'secret_ref':'KEY_MANAGED_FILE','project_id':'my-project',
+                                        'client_email':'a@my-project.iam.gserviceaccount.com','private_key_id':'abcdef123'}); return
                 if path=='gateway-connections/secrets':
                     route.fulfill(json={'secret_ref':'KEY_MANAGED_ROTATED'}); return
                 if path.endswith('/preview'):
@@ -87,7 +90,7 @@ def main():
         for name,value in {'code':'browser-agent','name':'Trợ lý kiểm thử','reporting_start_date':'2026-09-26',
                            'secret_ref':'KEY_MANAGED_TEST','alias':'test','upstream':'gemini/test'}.items():
             form.locator(f'[name={name}]').fill(value)
-        panel.get_by_role('button',name='Thêm model',exact=True).click()
+        panel.get_by_role('button',name='Thêm model',exact=True).click()  # vi-ok: UI text the check matches
         form.locator('[data-model-field=alias]').fill('test-two')
         form.locator('[data-model-field=upstream]').fill('gemini/test-two')
         # 4.1: there is no separate save button any more.
@@ -117,16 +120,16 @@ def main():
         summary.get_by_text('Chưa áp dụng lần nào',exact=False).wait_for()  # editing cleared the old one  # vi-ok: UI text the check matches
         assert len(previews())==before+1 and saves()==2 and profile['draft']['name']=='Đổi bản nháp'  # vi-ok: UI text the check matches
         apply_button.click()
-        page.get_by_text('Trạng thái: applied',exact=True).wait_for()
+        page.get_by_text('✅ Đã áp dụng. Bước tiếp: sinh Virtual key.',exact=True).wait_for()
         assert profile['applied']['name']=='Đổi bản nháp'  # vi-ok: UI text the check matches
         # 4.4: unchanged applied profile → no new revision, "no change" summary.
         preview_now('Không có thay đổi so với bản đang chạy')  # vi-ok: UI text the check matches
         assert saves()==2 and previews()[-1]['expected_revision']==2
-        # 4.3: edit RPM without saving → the preview shows the NEW value, one revision later.
-        form.locator('[name=rpm]').fill('20')
-        preview_now('RPM: 15 → 20')
-        assert saves()==3 and previews()[-1]['expected_revision']==3 and profile['draft']['rpm']==20
-        assert summary.inner_text().count('→')==1, summary.inner_text()  # only RPM differs
+        # 4.3: edit the budget without saving → the preview shows the NEW value, one revision later.
+        form.locator('[name=budget_usd]').fill('20')
+        preview_now('→ 20 USD')
+        assert saves()==3 and previews()[-1]['expected_revision']==3 and profile['draft']['budget']['usd']==20
+        assert summary.inner_text().count('→')==1, summary.inner_text()  # only the budget differs
         # 4.8: every draft key is compared or deliberately ignored; a new form field fails here.
         covered=set(panel.get_attribute('data-summary-fields').split(','))
         assert set(profile['draft'])<=covered, set(profile['draft'])-covered
@@ -143,7 +146,7 @@ def main():
         form.locator('[name=name]').fill('Sẽ bị từ chối')  # vi-ok: UI text the check matches
         before=len(previews())
         preview_button.click()
-        page.get_by_text('Profile revision changed',exact=True).wait_for()
+        page.get_by_text('Hồ sơ vừa được sửa ở nơi khác',exact=False).wait_for()  # vi-ok: UI text the check matches
         assert len(previews())==before and apply_button.is_disabled()
         fail_save=False
         panel.get_by_role('button',name='Tải lại',exact=True).click()  # back to the saved draft  # vi-ok: UI text the check matches
@@ -156,6 +159,59 @@ def main():
         accept.click()
         page.get_by_text('Đã chấp nhận bản đã xem.',exact=False).wait_for()  # vi-ok: UI text the check matches
         assert accept.is_disabled()
+        # Vertex service account: other inputs, nothing kept from the previous type, file upload.
+        form.locator('[name=auth_type]').select_option('vertex_sa')
+        assert page.locator('#connection-provider-key').is_hidden() and page.locator('#connection-vertex-file').is_visible()
+        assert form.locator('[name=secret_ref]').input_value()=='' and form.locator('[name=upstream]').input_value()==''
+        assert set(options())=={'vertex_ai/*'}
+        page.locator('#connection-vertex-file').set_input_files(files=[{'name':'sa.json','mimeType':'application/json','buffer':b'{"type":"service_account"}'}])
+        page.get_by_text('a@my-project.iam.gserviceaccount.com',exact=False).wait_for()
+        assert form.locator('[name=vertex_project]').input_value()=='my-project'
+        form.locator('[name=alias]').fill('vertex-test'); form.locator('[name=upstream]').fill('vertex_ai/test')
+        preview_now('Kiểu xác thực: api_key → vertex_sa')  # vi-ok: UI text the check matches
+        assert page.get_by_text('a@my-project.iam.gserviceaccount.com',exact=False).is_visible()  # survives the save
+        assert profile['draft']['secret_ref']=='KEY_MANAGED_FILE' and profile['draft']['vertex_location']=='global'
+        assert set(profile['draft'])<=covered, set(profile['draft'])-covered
+        dropped=page.evaluate_handle("() => { const d = new DataTransfer(); d.items.add(new File(['{}'], 'sa.json')); return d; }")
+        uploads=lambda: sum(1 for c in captured if c['url'].endswith('/secrets/vertex'))
+        before=uploads()
+        with page.expect_response('**/secrets/vertex'):
+            page.locator('#connection-vertex-drop').dispatch_event('drop',{'dataTransfer':dropped})
+        assert uploads()==before+1
+        before=uploads()
+        page.locator('#connection-vertex-file').set_input_files(files=[{'name':'big.json','mimeType':'application/json','buffer':b'x'*16385}])
+        page.get_by_text('File key tối đa 16 KB.',exact=True).wait_for()  # vi-ok: UI text the check matches
+        page.evaluate("history.replaceState({},'', '?api=http://gateway.example&tab=connections')")
+        page.locator('#connection-vertex-file').set_input_files(files=[{'name':'sa.json','mimeType':'application/json','buffer':b'{}'}])
+        page.get_by_text('không gửi file key',exact=False).wait_for()  # vi-ok: UI text the check matches
+        assert uploads()==before
+        page.evaluate("history.replaceState({},'', '?api=http://127.0.0.1:8000&tab=connections')")
+        form.locator('[name=auth_type]').select_option('vertex_express')
+        assert page.locator('#connection-provider-key').is_visible() and page.locator('#connection-vertex-drop').is_hidden()
+        assert set(options())=={'gemini/*','gemini/test'}
+        form.locator('[name=auth_type]').select_option('api_key')
+        assert 'vertex_ai/*' not in options()
+        # A second route with its own Vertex credential, beside the API key model.
+        for name,value in {'secret_ref':'KEY_MANAGED_TEST','alias':'studio','upstream':'gemini/test'}.items():
+            form.locator(f'[name={name}]').fill(value)
+        panel.get_by_role('button',name='Thêm model',exact=True).click()  # vi-ok: UI text the check matches
+        row=page.locator('#connection-extra-models > .connection-extra-model').last
+        row.locator('[data-model-field=auth_type]').select_option('vertex_sa')
+        assert set(row.locator('datalist option').evaluate_all('(os) => os.map(o => o.value)'))=={'vertex_ai/*'}
+        row.locator('input[type=file]').set_input_files(files=[{'name':'sa.json','mimeType':'application/json','buffer':b'{}'}])
+        page.wait_for_function("document.querySelector('[data-model-field=vertex_project]').value==='my-project'")
+        row.locator('[data-model-field=alias]').fill('vertex'); row.locator('[data-model-field=upstream]').fill('vertex_ai/test')
+        preview_now('[vertex_sa …FILE]')
+        assert profile['draft']['models']==[{'alias':'studio','upstream':'gemini/test'},
+            {'alias':'vertex','upstream':'vertex_ai/test','secret_ref':'KEY_MANAGED_FILE','auth_type':'vertex_sa',
+             'vertex_project':'my-project','vertex_location':'global'}]
+        form.locator('[name=auth_type]').select_option('vertex_express')  # the row keeps its own credential
+        assert row.locator('[data-model-field=secret_ref]').input_value()=='KEY_MANAGED_FILE'
+        form.locator('[name=auth_type]').select_option('api_key')
+        row.get_by_role('button',name='Bỏ model',exact=True).click()  # vi-ok: UI text the check matches
+        for name,value in {'secret_ref':'KEY_MANAGED_TEST','alias':'studio','upstream':'gemini/test'}.items():
+            form.locator(f'[name={name}]').fill(value)
+        preview_now('studio → gemini/test')
         # 4.9: the two credential fields ask the browser not to fill saved passwords.
         for selector in ('#connection-provider-key','#connection-test [name=virtual_key]'):
             assert page.locator(selector).get_attribute('autocomplete')=='new-password', selector
@@ -200,10 +256,92 @@ def main():
         page.locator('#connection-select').select_option('browser-agent')
         page.screenshot(path=str(ROOT/'.worktrees/gateway-connections-ui.png'),full_page=True)
         print('PASS: real Chromium login, provider catalog suggestions, multi-model draft, save-then-preview (button and Enter), '
-              'change summary (never applied / no change / RPM / secret ref), rejected save sends no preview, baseline accept stays disabled, '
+              'change summary (never applied / no change / budget / secret ref), rejected save sends no preview, baseline accept stays disabled, '
               'new-password credential fields, preview/apply, key issuance, single and bulk revocation messages, inconclusive test with test model, '
               'template, credential memory/origin isolation')
+        added_routes_check(context)
         browser.close()
+
+
+def added_routes_check(context):
+    """Add a route to an agent the tab does not own, then allow its name on an existing key."""
+    page = context.new_page()
+    asked, saved, errors = [], {}, []
+    page.on('dialog', lambda dialog: (asked.append(dialog.message), dialog.accept()))
+    page.on('pageerror', lambda error: errors.append(error.stack or str(error)))
+    models = ['gemini/*']
+    def respond(route):
+        path = route.request.url.split('/api/', 1)[1]
+        payload = route.request.post_data_json if route.request.method == 'POST' else None
+        profile = saved.get('profile')
+        if path == 'gateway-connections' and payload is None:
+            body = {'profiles': [profile] if profile else [], 'legacy': [{'code': 'dms-feedback', 'name': 'DMS'}]}
+        elif path == 'gateway-connections':
+            saved['profile'] = body = {'code': 'dms-feedback', 'revision': payload['expected_revision'] + 1,
+                'draft': payload['profile'], 'applied': (profile or {}).get('applied'),
+                'applied_revision': (profile or {}).get('applied_revision'), 'keys': [], 'operations': [], 'audit': []}
+        elif path == 'gateway-connections/catalog':
+            body = {'providers': ['gemini'], 'models': {'gemini': ['gemini/test']}}
+        elif path == 'gateway-connections/agents/dms-feedback':
+            body = {'routes': [{'name': 'gemini/*', 'upstream': 'gemini/*', 'path': 'ai_studio', 'added': False}] +
+                    [{'name': m['alias'], 'upstream': m['upstream'], 'path': 'anthropic', 'added': True}
+                     for m in ((profile or {}).get('applied') or {}).get('models', [])],
+                    'keys': [{'key_alias': 'dms', 'models': list(models)}]}
+        elif path.endswith('/preview'):
+            body = {'preview_hash': 'h', 'profile': profile['draft'], 'ownership': [], 'routes': {'model_list': []}, 'changes': {}}
+        elif path.endswith('/apply'):
+            profile['applied'], profile['applied_revision'] = profile['draft'], profile['revision']
+            body = {'operation': {'id': 'op', 'status': 'applied'}}
+        elif '/operations/' in path:
+            body = {'id': 'op', 'kind': 'apply', 'status': 'applied', 'stage': 'applied', 'result': {}}
+        elif path.endswith('/keys/models'):
+            assert payload == {'key_alias': 'dms', 'model': 'anthropic/test', 'confirm': True}
+            models.append(payload['model']); body = {}
+        elif path == 'gateway-connections/dms-feedback':
+            body = profile
+        elif path == 'health':
+            body = {'ranges': {}, 'warnings': []}
+        else:
+            body = {'rows': []}
+        route.fulfill(json=body)
+    page.route('**/api/**', respond)
+    page.goto(ROOT.joinpath('web/index.html').as_uri() + '?api=http://127.0.0.1:8000&tab=connections')
+    page.get_by_role('button', name='Kết nối agent', exact=True).click()  # vi-ok: UI text the check matches
+    page.locator('#connection-workspace').wait_for(state='visible')
+    page.locator('#connection-select').select_option('add:dms-feedback')
+    routes = page.locator('#connection-agent-routes tbody tr')
+    routes.first.wait_for()
+    assert 'Google AI Studio' in routes.first.inner_text() and routes.first.locator('input, button').count() == 0
+    form = page.locator('#connection-form')
+    for name in ('code', 'name', 'alias', 'budget_usd'):
+        assert form.locator(f'[name={name}]').is_hidden(), name
+    assert page.locator('#connection-issue').is_hidden()
+    # No name box: the agent calls the model by its own name, and a key file defaults to all of Vertex.
+    model, auth = form.locator('[data-model-field=upstream]'), form.locator('[data-model-field=auth_type]')
+    assert form.locator('[data-model-field=alias]').is_hidden()
+    auth.select_option('vertex_sa')
+    assert model.input_value() == 'vertex_ai/*'
+    auth.select_option('api_key')
+    assert model.input_value() == ''
+    model.fill('anthropic/test')
+    form.locator('[data-model-field=secret_ref]').fill('KEY_MANAGED_TEST')
+    page.locator('#connection-preview').click()
+    page.locator('#connection-preview-summary').get_by_text('Thêm: anthropic/test', exact=False).wait_for()  # vi-ok: UI text the check matches
+    assert saved['profile']['draft'] == {'code': 'dms-feedback', 'mode': 'add_routes', 'models': [
+        {'alias': 'anthropic/test', 'upstream': 'anthropic/test', 'secret_ref': 'KEY_MANAGED_TEST'}]}
+    assert page.locator('#connection-agent-keys button').count() == 0  # nothing to allow before apply
+    page.locator('#connection-apply').click()
+    page.get_by_role('button', name='Cho phép anthropic/test').click()  # vi-ok: UI text the check matches
+    page.locator('#connection-agent-keys').get_by_text('✅ gọi được anthropic/test', exact=False).wait_for()  # vi-ok: UI text the check matches
+    assert len(asked) == 1 and not [e for e in errors if 'gateway-connections.js' in e], (asked, errors)
+    # Removing the last added route is a valid draft.
+    page.get_by_role('button', name='Gỡ tuyến anthropic/test').click()  # vi-ok: UI text the check matches
+    page.locator('#connection-preview').click()
+    page.locator('#connection-preview-summary').get_by_text('Gỡ: anthropic/test', exact=False).wait_for()  # vi-ok: UI text the check matches
+    # Back to a new agent: the full form returns and validates as before.
+    page.locator('#connection-select').select_option('')
+    assert form.locator('[name=code]').is_visible() and form.locator('[name=code]').is_enabled()
+    page.close()
 
 
 if __name__=='__main__':

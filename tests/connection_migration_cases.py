@@ -34,12 +34,12 @@ def test_additive_upgrade_preserves_facts_and_prices():
                 cur.execute("INSERT INTO ref_model_catalog(catalog_key,provider,display_name) VALUES('preserved-price','Google','Preserved')")
                 cur.execute("INSERT INTO ref_model_price_version(catalog_key,source,mode,valid_from,pricing,status,principal,reason) "
                             "VALUES('preserved-price','manual','price','2026-09-26','{}','missing','test','historical fixture')")
-                cur.execute('SELECT row_to_json(f) FROM fact_call f'); before_fact=cur.fetchall()
+                cur.execute("SELECT to_jsonb(f) - 'provider_route' FROM fact_call f"); before_fact=cur.fetchall()
                 cur.execute('SELECT row_to_json(p) FROM ref_model_price_version p'); before_price=cur.fetchall()
         command.upgrade(config,'head')
         with psycopg2.connect(target) as cn:
             with cn.cursor() as cur:
-                cur.execute('SELECT row_to_json(f) FROM fact_call f'); assert cur.fetchall()==before_fact
+                cur.execute("SELECT to_jsonb(f) - 'provider_route' FROM fact_call f"); assert cur.fetchall()==before_fact
                 cur.execute('SELECT row_to_json(p) FROM ref_model_price_version p'); assert cur.fetchall()==before_price
                 cur.execute("SELECT has_table_privilege('connection_admin','gateway_connection_profile','UPDATE'),"
                             "has_table_privilege('connection_admin','fact_call','UPDATE')")

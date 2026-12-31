@@ -56,7 +56,9 @@ def guard_legacy(cn):
     with cn.cursor() as cur:
         cur.execute("SELECT to_regclass('public.gateway_connection_profile')")
         if cur.fetchone()[0] is not None:
-            cur.execute("SELECT EXISTS (SELECT 1 FROM gateway_connection_profile)")
+            # Added routes create no agent or identity row, so a bulk load cannot damage them.
+            cur.execute("SELECT EXISTS (SELECT 1 FROM gateway_connection_profile "
+                        "WHERE COALESCE(draft->>'mode','')<>'add_routes')")
             if cur.fetchone()[0]:
                 raise RuntimeError("Bulk reload refused: Gateway connection profiles exist. "
                                    "Use connection administration; do not rebuild or run load_org.py.")

@@ -87,62 +87,24 @@ class RebuildTests(unittest.TestCase):
         open_db.assert_not_called()
         apply_migrations.assert_not_called()
 
-    def test_rebuild_migrates_then_empties_rows_then_seeds_in_one_transaction(self):
-        """Dropping the schema wipes every GRANT (02/09/2026); emptying rows keeps them."""
+    def test_rebuild_migrates_then_seeds_and_removes_nothing(self):
+        """The database keeps history that data/ may no longer have: no DROP, no TRUNCATE."""
         events, connection, (result_connection, result_placeholder) = self.run_rebuild(
-            ["alembic_version", "dim_agent", "fact_call", "ref_source"])
+            ["alembic_version", "dim_model", "fact_monitoring", "ref_model_catalog"])
 
-        self.assertEqual(events[:4], ["open", "sql:SELECT to_regclass('public.gateway_connection_profile')",
-                                     "sql:SELECT to_regclass('public.gateway_agent_registry')", "close:main"])
-        self.assertEqual(events[4:6], ["migrate:postgresql://candidate", "open"])
-        self.assertTrue(events[6].startswith("sql:SELECT") and "pg_tables" in events[6], events[6])
-        self.assertEqual(
-            events[7:],
-            ['sql:TRUNCATE TABLE "dim_agent", "fact_call" RESTART IDENTITY CASCADE',
-             "seed:02_catalog.sql", "commit:main"],
-        )
+        self.assertEqual(events[4:], ["migrate:postgresql://candidate", "open",
+                                      "seed:02_catalog.sql", "commit:main"])
+        for statement in (e.upper() for e in events if e.startswith("sql:")):
+            self.assertNotRegex(statement, "DROP|TRUNCATE|DELETE")
         self.assertIs(result_connection, connection)
         self.assertEqual(result_placeholder, "%s")
 
-    def test_rebuild_never_drops_a_schema_or_database(self):
-        """The spec forbids DROP SCHEMA and DROP DATABASE on the rebuild path."""
-        events, _, _ = self.run_rebuild(["alembic_version", "fact_monitoring"])
-        statements = [e for e in events if e.startswith("sql:")]
-        self.assertTrue(statements)
-        for statement in statements:
-            self.assertNotIn("DROP", statement.upper())
-
-    def test_rebuild_refuses_to_cascade_delete_pricing_history(self):
-        with self.assertRaisesRegex(RuntimeError, 'pricing history'):
-            self.run_rebuild(['dim_model','ref_model_catalog','ref_model_price_version','ref_price_sync_state'])
-
-    def test_rebuild_keeps_tables_whose_rows_come_from_migrations(self):
-        """Emptying alembic_version replays 001 onto existing tables; emptying ref_source loses
-        the rows 001 seeded, because an existing database never re-runs 001. Measured on the
-        rehearsal database 14/09/2026: load_ralli died with fact_call_source_fkey."""
-        events, _, _ = self.run_rebuild(["alembic_version", "fact_call", "ref_source"])
-        truncates = [e for e in events if e.startswith("sql:TRUNCATE")]
-        self.assertEqual(truncates, ['sql:TRUNCATE TABLE "fact_call" RESTART IDENTITY CASCADE'])
-
-    def test_every_table_a_migration_writes_rows_into_is_kept_on_rebuild(self):
-        """A new migration that seeds another table must fail here, not on a real rebuild."""
-        root = connect.DB_DIR / "migrations"
-        seeded = set()
-        for path in sorted(root.glob("sql/*.sql")) + sorted(root.glob("versions/*.py")):
-            text = path.read_text(encoding="utf-8")
-            seeded |= {name.lower() for name in
-                       re.findall(r"INSERT\s+INTO\s+([A-Za-z_][A-Za-z0-9_]*)", text, re.IGNORECASE)}
-        # Guards the scan itself: if it stops finding the one seed we know about, it is broken.
-        self.assertIn("ref_source", seeded)
-        self.assertLessEqual(seeded, set(connect.KEEP_ON_REBUILD))
-
-    def test_rebuild_on_a_database_without_data_tables_skips_truncate(self):
-        """TRUNCATE with an empty table list is a syntax error in PostgreSQL."""
-        for tables in ([], ["alembic_version"]):
-            with self.subTest(tables=tables):
-                events, _, _ = self.run_rebuild(tables)
-                self.assertFalse([e for e in events if e.startswith("sql:TRUNCATE")])
-                self.assertEqual(events[-2:], ["seed:02_catalog.sql", "commit:main"])
+    def test_the_catalog_can_be_loaded_onto_rows_that_exist(self):
+        """Every INSERT of the catalog must say what to do with a row that is already there."""
+        text = (connect.DB_DIR / "02_catalog.sql").read_text(encoding="utf-8")
+        inserts = len(re.findall(r"^INSERT INTO ", text, re.MULTILINE))
+        self.assertGreater(inserts, 0)
+        self.assertEqual(len(re.findall(r"^ON CONFLICT ", text, re.MULTILINE)), inserts)
 
 
 class ApplyMigrationsTests(unittest.TestCase):

@@ -44,7 +44,7 @@ keo cu la mat vinh vien, khong dung lai duoc tu bat ky dau.
 
 THU TU BAT BUOC
 ---------------
-    1  load_billing --rebuild   migration tai cho, xoa dong, nap danh muc + hoa don
+    1  load_billing --rebuild   migration tai cho, them/cap nhat danh muc + hoa don
     2  load_org                 dim_unit / account / dim_user / dim_function
     3  load_ralli               fact_call
     4  load_tla_contract        fact_app_daily
@@ -55,8 +55,9 @@ THU TU BAT BUOC
     9  build_performance        fact_perf_daily + fact_latency_daily
    10  check_db_grants          KIEM quyen doc cua vai `api_readonly`
 
-Buoc 1 phai dau vi --rebuild xoa dong moi bang. Buoc 2 truoc buoc 3-4 vi load_org xoa
-fact_call, va vi ca hai buoc do deu tra account_id trong bang `account` do
+Buoc 1 phai dau vi no ap migration va danh muc. KHONG BUOC NAO XOA LICH SU (change
+merge-monitoring-history-instead-of-truncating, quy tac o db/history.py).
+Buoc 2 truoc buoc 3-4 vi ca hai buoc do deu tra account_id trong bang `account` do
 load_org dung len. BA buoc cuoi la bang DAN XUAT: chung doc cac bang tren chu
 khong doc file, nen phai chay sau cung.
 
@@ -72,7 +73,7 @@ mot database no khong doc noi. Khong bo kiem nao bat duoc: audit_db.py chay bang
 vai `token` (chu schema), con check_api.py chi thu mot lenh GHI - ma mat quyen doc
 thi lenh ghi VAN bi tu choi.
 
-Tu 14/09/2026 buoc 1 chi TRUNCATE nen quyen con nguyen (change
+Tu 14/09/2026 buoc 1 khong DROP nua nen quyen con nguyen (change
 `stop-a-later-pull-from-shrinking-an-earlier-one`). Buoc 10 VAN o lai: quyen con
 mat duoc theo duong khac - mot database moi chua chay read-only-api.sql, hay ai
 do DROP bang tay - va mot phep kiem thi re.
@@ -103,6 +104,7 @@ PY = sys.executable
 sys.path.insert(0, str(ROOT / "db"))
 
 import connect  # noqa: E402
+import history  # noqa: E402
 import logs  # noqa: E402
 
 log = logs.get_logger("rebuild")
@@ -118,10 +120,8 @@ STEPS = [
     ("TLA Contract usage", "db/load_tla_contract.py", []),
     ("Monitoring",       "db/load_monitoring.py",   []),
     # PHAI dung TRUOC build_usage_daily: buoc do la bang DAN XUAT, no doc
-    # fact_call. Va PHAI co mat o day - buoc 1 (`--rebuild`) xoa dong fact_call,
-    # nen thieu dong nay thi moi lan cap nhat dashboard la du lieu Gateway bien
-    # mat, khong loi nao bao. Bo nap tu do lai tu dau vi moc nap doc chinh
-    # fact_call: bang rong -> doc toan bo so.
+    # fact_call. Va PHAI co mat o day, neu
+    # khong thi database moi se thieu du lieu Gateway ma khong loi nao bao.
     ("Gateway ledger",   "db/load_gateway.py",      []),
     # So cua NHA CUNG CAP - y kien thu hai ve cung mot luu luong, KHONG phai
     # nguon thu nam. `usage_resolved` khong doc no.
@@ -144,7 +144,7 @@ STEPS = [
     # Truoc 14/09/2026 buoc 1 (`--rebuild`) goi `DROP SCHEMA public CASCADE`, va
     # lenh do xoa MOI GRANT - ke ca quyen doc cua vai ma container `api` dung.
     # Cho cap lai la docker/read-only-api.sql, chi chay qua `api-db-init`.
-    # Nay buoc 1 chi TRUNCATE nen quyen con; buoc kiem nay van giu vi quyen con
+    # Nay buoc 1 khong DROP nua nen quyen con; buoc kiem nay van giu vi quyen con
     # mat duoc theo duong khac.
     #
     # Do 02/09/2026: sau mot lan dung lai, `api_readonly` doc duoc 0/20 bang va
@@ -156,6 +156,8 @@ STEPS = [
     ("Read-role grants", "scripts/check_db_grants.py", []),
 ]
 
+ACCEPTS_REMOVED = {"db/load_billing.py", "db/load_ralli.py", "db/load_tla_contract.py"}
+
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -166,12 +168,15 @@ def main() -> None:
                    help="PostgreSQL connection string. Default: connect.DEFAULT_DSN")
     p.add_argument("--from-step", type=int, default=1,
                    help=f"Start at step N (1-{len(STEPS)}). Use after a step failed and was fixed.")
+    p.add_argument("--accept-removed", action="store_true",
+                   help="Let billing, TLA and Ralli drop rows that the new files no longer have")
     args = p.parse_args()
 
     import gateway_registry
     check_cn, _ = connect.open_db(args.db)
     try:
         gateway_registry.guard_legacy(check_cn)
+        before = history.snapshot(check_cn)
     finally:
         check_cn.close()
 
@@ -180,7 +185,7 @@ def main() -> None:
     if args.from_step > 1:
         log.warning("starting at step %d - EARLIER STEPS ARE SKIPPED", args.from_step)
         if "--rebuild" in STEPS[0][2]:
-            log.warning("skipping step 1 means migrations are NOT applied and old rows are NOT emptied")
+            log.warning("skipping step 1 means migrations and the catalog are NOT applied")
 
     started = time.time()
     for i, (label, filename, extra_args) in enumerate(STEPS, start=1):
@@ -192,6 +197,8 @@ def main() -> None:
         # khong flush thi loi cua con hien truoc dong danh dau buoc.
         # logging.StreamHandler da tu flush - dong duoi la bao hiem.
         sys.stdout.flush()
+        if args.accept_removed and filename in ACCEPTS_REMOVED:
+            extra_args = [*extra_args, "--accept-removed"]
         # DSN di qua BIEN MOI TRUONG, khong qua dong lenh: dong lenh cua mot
         # tien trinh nhin thay duoc tu ngoai (ps / Task Manager), nen dat DSN
         # Postgres o day la phoi mat khau ra ca 7 tien trinh con. Truoc
@@ -208,6 +215,19 @@ def main() -> None:
             log.error("after fixing, resume from here:  python scripts/rebuild_db.py"
                       " --db <dsn> --from-step %d", i)
             sys.exit(1)
+
+    check_cn, _ = connect.open_db(args.db)
+    try:
+        after = history.snapshot(check_cn)
+    finally:
+        check_cn.close()
+    for name, (lo, hi, n) in after.items():
+        was = before.get(name, (None, None, 0))
+        log.info("  %-12s %s..%s %d rows  (before: %s..%s %d)", name, lo, hi, n, *was)
+    lost = history.shrunk(before, after)
+    if lost and not args.accept_removed:
+        log.error("HISTORY SHRANK - restore the backup:\n  %s", "\n  ".join(lost))
+        sys.exit(1)
 
     log.info("done in %ds - all %d steps passed their acceptance checks",
              time.time() - started, len(STEPS))

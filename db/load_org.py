@@ -323,28 +323,22 @@ def main() -> None:
         unit_rows.append((f"__unattributed_{aid}__", aid, "Chưa quy được",  # vi-ok: unit name shown on the dashboard
                           None, 0, "Chưa quy được", True))  # vi-ok: unit name shown on the dashboard
 
-    # Thứ tự xoá ngược với thứ tự khoá ngoại: con trước, cha sau.
-    #
-    # CHÚ Ý (31/08/2026): `fact_call` nay chứa HAI nguồn - `app` và `gateway`.
-    # Câu DELETE dưới đây KHÔNG lọc được theo nguồn: khoá ngoại account_id bắt
-    # phải dọn sạch bảng con trước khi dựng lại `account`. Nên chạy file này MỘT
-    # MÌNH sẽ xoá cả dữ liệu Gateway, và `load_ralli.py` không nạp lại phần đó.
-    #
-    # `scripts/rebuild_db.py` đã xếp đúng thứ tự (org ở bước 2, gateway ở bước 6)
-    # nên đường chính an toàn. Chạy lẻ thì phải chạy lại `db/load_gateway.py`,
-    # hoặc gọn hơn là `scripts/refresh_gateway.py`.
-    cur.execute("DELETE FROM fact_usage_daily")
-    cur.execute("DELETE FROM fact_call")
-    cur.execute("DELETE FROM dim_function")
-    cur.execute("DELETE FROM dim_user")
-    cur.execute("DELETE FROM account")
-    cur.execute("DELETE FROM dim_unit")
+    # KHÔNG XOÁ GÌ (change merge-monitoring-history-instead-of-truncating): fact_call
+    # và fact_app_daily giữ các ngày cũ và đang trỏ vào account_id / unit_id, nên
+    # danh bạ chỉ thêm hoặc cập nhật, và tài khoản đã có giữ nguyên mã số.
+    old_account_id = dict(connect.query(cn, "SELECT username, account_id FROM account"))
+    last_account_id = max(old_account_id.values(), default=0)
 
     # Nạp theo `level` tăng dần: cha phải có trước con, không thì khoá ngoại hỏng
     unit_rows.sort(key=lambda r: r[4])
     cur.executemany(
         f"INSERT INTO dim_unit (unit_id, agent_id, name, parent_id, level, path,"
-        f" is_technical) VALUES ({','.join([ph] * 7)})", unit_rows)
+        f" is_technical) VALUES ({','.join([ph] * 7)}) ON CONFLICT (unit_id) DO UPDATE SET"
+        f" agent_id = EXCLUDED.agent_id, name = EXCLUDED.name,"
+        f" parent_id = EXCLUDED.parent_id, level = EXCLUDED.level, path = EXCLUDED.path,"
+        f" is_technical = EXCLUDED.is_technical", unit_rows)
+    cur.execute(f"UPDATE dim_unit SET canonical_unit_id = NULL, is_report_aggregate = FALSE"
+                f" WHERE unit_id = ANY({ph})", ([r[0] for r in unit_rows],))
 
     # canonical_unit_id đặt bằng UPDATE SAU khi chèn xong, không đặt trong INSERT.
     # Nó là khoá ngoại TỰ TRỎ, mà vòng chèn ở trên sắp theo `level` tăng dần để
@@ -514,7 +508,10 @@ def main() -> None:
     accounts: list[tuple] = []
     account_id_of: dict[str, int] = {}
     conflicts: list[str] = []
-    for i, u in enumerate(sorted(by_username), start=1):
+    for u in sorted(by_username):
+        i = old_account_id.get(u)
+        if i is None:
+            last_account_id = i = last_account_id + 1
         account_id_of[u] = i
         group = by_username[u]
         # Dòng nào có họ tên / email thì thắng dòng không có: min() trên chuỗi bỏ
@@ -570,12 +567,9 @@ def main() -> None:
                                  f" {technical_unit[r[1]]} and {r[0]}")
             technical_unit[r[1]] = r[0]
 
-    i = len(by_username)
     technical_account: dict[tuple[str, int], int] = {}
     for aid in sorted(agent_name):
         for slot in ("whole_agent", "unattributed"):
-            i += 1
-            technical_account[(slot, aid)] = i
             label = (f"Cả {agent_name[aid]}" if slot == "whole_agent"  # vi-ok: account name shown on the dashboard
                      else "Chưa quy được")  # vi-ok: account name shown on the dashboard
             # `slot` là CHỖ NGỒI trong khoá của fact_usage_daily; `kind` là điều
@@ -615,6 +609,10 @@ def main() -> None:
             # phụ thuộc vào một chuỗi ký tự nữa.
             username = (f"svc.{agent_code[aid]}" if kind == "service_account"
                         else f"__{slot}_{aid}__")
+            i = old_account_id.get(username)
+            if i is None:
+                last_account_id = i = last_account_id + 1
+            technical_account[(slot, aid)] = i
             # is_shared = 1: theo đúng định nghĩa, đây không phải tài khoản của
             # một người. Nhờ vậy chỉ tiêu tỷ lệ áp dụng chỉ cần lọc `is_shared`
             # là đủ, không phải liệt kê thêm điều kiện về `kind`.
@@ -625,7 +623,12 @@ def main() -> None:
         f"INSERT INTO account (account_id, username, full_name, email, kind,"
         f" unit_id, is_shared, role, is_enabled, created_at,"
         f" unit_agent_id, unit_conflict)"
-        f" VALUES ({','.join([ph] * 12)})",
+        f" VALUES ({','.join([ph] * 12)}) ON CONFLICT (account_id) DO UPDATE SET"
+        f" username = EXCLUDED.username, full_name = EXCLUDED.full_name,"
+        f" email = EXCLUDED.email, kind = EXCLUDED.kind, unit_id = EXCLUDED.unit_id,"
+        f" is_shared = EXCLUDED.is_shared, role = EXCLUDED.role,"
+        f" is_enabled = EXCLUDED.is_enabled, created_at = EXCLUDED.created_at,"
+        f" unit_agent_id = EXCLUDED.unit_agent_id, unit_conflict = EXCLUDED.unit_conflict",
         accounts)
 
     # account_id chèn vào sau agent_id, khớp thứ tự cột của schema.
@@ -634,10 +637,19 @@ def main() -> None:
                   else account_id_of[norm(d[2])],
                   *d[2:]) for d in user_rows]
 
+    # Danh bạ mới là bản đầy đủ: ai không còn trong đó thì thôi được đếm là "được cấp"
+    # (mẫu số tỷ lệ áp dụng). Câu chèn ngay dưới đặt lại 'directory' cho người còn mặt.
+    cur.execute(f"UPDATE dim_user SET found_in = 'log' WHERE found_in = 'directory'"
+                f" AND agent_id IN ({ph}, {ph})", (RALLI, TLA_CONTRACT))
     cur.executemany(
         f"INSERT INTO dim_user (user_id, agent_id, account_id, username, full_name,"
         f" email, unit_id, is_enabled, created_at, is_technical, found_in, role)"
-        f" VALUES ({','.join([ph] * 12)})", user_rows)
+        f" VALUES ({','.join([ph] * 12)}) ON CONFLICT (agent_id, user_id) DO UPDATE SET"
+        f" account_id = EXCLUDED.account_id, username = EXCLUDED.username,"
+        f" full_name = EXCLUDED.full_name, email = EXCLUDED.email,"
+        f" unit_id = EXCLUDED.unit_id, is_enabled = EXCLUDED.is_enabled,"
+        f" created_at = EXCLUDED.created_at, is_technical = EXCLUDED.is_technical,"
+        f" found_in = EXCLUDED.found_in, role = EXCLUDED.role", user_rows)
 
     # ================================================== (5) dim_function
     function_rows: list[tuple] = []
@@ -650,7 +662,9 @@ def main() -> None:
                               FUNCTION_LABELS.get(r["function"]), None))
     cur.executemany(
         f"INSERT INTO dim_function (agent_id, code, label, is_user_facing)"
-        f" VALUES ({','.join([ph] * 4)})", function_rows)
+        f" VALUES ({','.join([ph] * 4)}) ON CONFLICT (agent_id, code) DO UPDATE SET"
+        f" label = EXCLUDED.label, is_user_facing = EXCLUDED.is_user_facing",
+        function_rows)
 
     # ================================================== nghiệm thu
     n_units = connect.query_one(cn, "SELECT COUNT(*) FROM dim_unit")[0]
@@ -689,19 +703,19 @@ def main() -> None:
     # để bắt: dòng rơi rớt giữa file nguồn và database (khoá trùng, khoá ngoại
     # trượt, executemany nuốt dòng). Nó không còn kêu khi tổ chức thay đổi.
     errors = []
-    if n_units != len(unit_rows):
+    if n_units < len(unit_rows):
         errors.append(f"dim_unit {n_units} != {len(unit_rows)} rows built from the source")
-    if n_users != len(user_rows):
+    if n_users < len(user_rows):
         errors.append(f"dim_user {n_users} != {len(user_rows)} rows built from the source")
     if n_tech != len(SINGLE_USER_AGENTS):
         errors.append(f"technical rows {n_tech} != {len(SINGLE_USER_AGENTS)}")
-    if n_funcs != len(function_rows):
+    if n_funcs < len(function_rows):
         errors.append(f"dim_function {n_funcs} != {len(function_rows)} rows from the source")
     if orphans:
         errors.append(f"{len(orphans)} user_ids in the log are not in dim_user:"
                       f" {sorted(orphans)[:3]}")
     n_accounts = connect.query_one(cn, "SELECT COUNT(*) FROM account")[0]
-    if n_accounts != len(accounts):
+    if n_accounts < len(accounts):
         errors.append(f"account {n_accounts} != {len(accounts)} rows built from the source")
     # Không dòng dim_user nào được để trống account_id: để trống là một người dùng
     # biến mất khỏi mọi thống kê theo tài khoản mà không có gì báo.

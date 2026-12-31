@@ -38,6 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import connect  # noqa: E402
+import history  # noqa: E402
 import logs  # noqa: E402
 
 log = logs.get_logger("load_monitoring")
@@ -62,8 +63,6 @@ def _latest_monitoring() -> Path:
     return (merged or remaining)[-1]
 
 
-MONITORING_DIR = _latest_monitoring()
-BATCH_SIZE = 20000
 
 # KHONG ghim so mong doi nua (truoc: 525639 / 85166 / 7). Chung dung cho dot keo
 # 06/08 va sai ngay khi keo dot moi. Nay so dong va so du an SUY TU CHINH FILE
@@ -78,10 +77,11 @@ def main() -> None:
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 allow_abbrev=False)
     p.add_argument("--db", default=connect.DEFAULT_DSN)
-    p.add_argument("--dir", default=str(MONITORING_DIR))
+    p.add_argument("--dir", default=None)
     p.add_argument("--limit", type=int, default=0,
                    help="Load only the first N rows of each file - for a fast thin slice")
     args = p.parse_args()
+    args.dir = args.dir or str(_latest_monitoring())
 
     cn, dc = connect.open_db(args.db)
     models = connect.model_lookup(cn)
@@ -93,19 +93,17 @@ def main() -> None:
         raise SystemExit(f"no .csv file in {args.dir}")
 
     cur = cn.cursor()
-    cur.execute("DELETE FROM fact_monitoring")
 
     COLUMNS = ["ts_utc", "ts_local", "agent_id", "project", "metric_nickname",
            "metric_type", "model_id", "response_code", "service", "method",
            "credential_id", "is_quota_limit", "thinking_enabled", "output_modality",
            "limit_name", "value", "unit"]
 
-    written = 0
+    rows: dict[str, tuple] = {}
     missing_model = collections.Counter()
     missing_agent = collections.Counter()
     missing_metric = collections.Counter()
     quota_mismatch = collections.Counter()
-    batch: list[tuple] = []
     for f in files:
         with open(f, encoding="utf-8-sig") as h:
             for i, r in enumerate(csv.DictReader(h)):
@@ -130,7 +128,7 @@ def main() -> None:
                 if measures is not None and is_limit != is_quota_limit(r["metric_alias"]):
                     quota_mismatch[r["metric_type"]] += 1
 
-                batch.append((
+                row = (
                     r["ts_utc"], r["ts_ict"], agent_id, r["gcp_project_id"],
                     r["metric_alias"], r["metric_type"],
                     model_id,
@@ -144,12 +142,11 @@ def main() -> None:
                     r["limit_name"] or None,
                     float(r["value"]),
                     r["unit"] or None,
-                ))
-                if len(batch) >= BATCH_SIZE:
-                    written += connect.insert_many(cn, dc, "fact_monitoring", COLUMNS, batch)
-                    batch = []
-    if batch:
-        written += connect.insert_many(cn, dc, "fact_monitoring", COLUMNS, batch)
+                )
+                # Two files can carry the same measurement: same rule as the database.
+                key = history.series_key(r)
+                if key not in rows or row[-2] > rows[key][-2]:
+                    rows[key] = row
 
     # Kiem TRUOC commit. Neu de sau thi du lieu sai da kip ghi xuong dia, va
     # nguoi chay se co mot database trong nhu binh thuong nhung thieu model.
@@ -167,6 +164,7 @@ def main() -> None:
         raise SystemExit(
             "rolled back, nothing written. Re-run db/gen_catalog.py and load again:\n  "
             + "\n  ".join(fatal))
+    history.merge_monitoring(cn, COLUMNS, rows, log)
     cn.commit()
 
     cur.execute("SELECT COUNT(*) FROM fact_monitoring")
@@ -187,9 +185,10 @@ def main() -> None:
     src_projects = len({Path(f).stem for f in files})
 
     errors = []
-    if n != written:
-        errors.append(f"row count in the DB {n} != {written} read from the source file")
-    if projects != src_projects:
+    # The database also keeps older pulls, so it may hold more than these files.
+    if n < len(rows):
+        errors.append(f"row count in the DB {n} < {len(rows)} read from the source file")
+    if projects < src_projects:
         errors.append(f"project count {projects} != {src_projects} source files")
     if clean == 0:
         errors.append("monitoring_ai = 0 - the service filter is dead, no row gets through")
@@ -198,7 +197,7 @@ def main() -> None:
                    f"Drive/Sheets traffic is being counted in")
     if errors:
         raise SystemExit("ACCEPTANCE FAILED: " + " | ".join(errors))
-    log.info("  acceptance passed (source: %s)", MONITORING_DIR.name)
+    log.info("  acceptance passed (source: %s)", Path(args.dir).name)
 
 
 if __name__ == "__main__":

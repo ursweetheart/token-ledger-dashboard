@@ -4,6 +4,8 @@
 -- ==============================================================
 
 -- 8 agents. Date range DERIVED FROM THE DATA; is_running set by hand (item C3).
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM dim_agent t JOIN (VALUES (1, 'contact-center'), (2, 'sale-agent'), (3, 'invoice'), (4, 'tools-quizzer'), (5, 'tla-hd'), (6, 'dms-feedback'), (7, 'crm-feedback'), (8, 'ralli')) AS v(id, name) ON t.agent_id = v.id AND t.code <> v.name) THEN RAISE EXCEPTION 'dim_agent: an id would change meaning - nothing loaded'; END IF; END $$;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM dim_model t JOIN (VALUES (1, 'gemini-2.0-flash'), (2, 'gemini-2.5-flash'), (3, 'gemini-2.5-flash-lite'), (4, 'gemini-2.5-pro'), (5, 'gemini-3-flash'), (6, 'gemini-3-pro'), (7, 'gemini-3.1-flash-lite'), (8, 'gemini-3.5-flash'), (9, 'gemini-embedding-1.0'), (10, 'gemini-embedding-2'), (11, 'gemini-3.6-flash'), (12, 'gemini-3.5-flash-lite'), (13, 'gemini-3.8-flash'), (14, 'gemini-4-argon'), (15, 'deep-research-pro-preview'), (16, 'gemini-4-hydrogen'), (17, 'gemini-3.1-flash-image')) AS v(id, name) ON t.model_id = v.id AND t.name <> v.name) THEN RAISE EXCEPTION 'dim_model: an id would change meaning - nothing loaded'; END IF; END $$;
 INSERT INTO dim_agent (agent_id, code, name, gcp_project_id, has_org_tree,
                        project_created_at, data_from, data_to,
                        is_running, has_google_source) VALUES
@@ -14,7 +16,8 @@ INSERT INTO dim_agent (agent_id, code, name, gcp_project_id, has_org_tree,
   (5, 'tla-hd', 'Trợ Lý Ảo Hợp Đồng', 'ai-chatbot-contract', TRUE, '2026-06-20', '2026-07-02', NULL, TRUE, TRUE),
   (6, 'dms-feedback', 'Phân Loại Phản Hồi Tiếp Thị', 'feedback-dms-tiep-thi', FALSE, '2026-06-25', '2026-07-06', NULL, TRUE, TRUE),
   (7, 'crm-feedback', 'Phân Loại Dữ Liệu CRM', 'crm-500509', FALSE, '2026-06-25', '2026-07-06', NULL, TRUE, TRUE),
-  (8, 'ralli', 'Trợ lý ảo Ralli', 'tla-ralli', TRUE, NULL, '2026-03-14', NULL, TRUE, FALSE);
+  (8, 'ralli', 'Trợ lý ảo Ralli', 'tla-ralli', TRUE, NULL, '2026-03-14', NULL, TRUE, FALSE)
+ON CONFLICT (agent_id) DO UPDATE SET code = EXCLUDED.code, name = EXCLUDED.name, gcp_project_id = EXCLUDED.gcp_project_id, has_org_tree = EXCLUDED.has_org_tree, project_created_at = EXCLUDED.project_created_at, data_from = EXCLUDED.data_from, data_to = EXCLUDED.data_to, is_running = EXCLUDED.is_running, has_google_source = EXCLUDED.has_google_source;
 
 -- 17 models, canonical hyphenated names.
 INSERT INTO dim_model (model_id, name, family, provider) VALUES
@@ -34,7 +37,8 @@ INSERT INTO dim_model (model_id, name, family, provider) VALUES
   (14, 'gemini-4-argon', 'gemini-4', 'Google'),
   (15, 'deep-research-pro-preview', 'deep-research', 'Google'),
   (16, 'gemini-4-hydrogen', 'gemini-4', 'Google'),
-  (17, 'gemini-3.1-flash-image', 'gemini-3', 'Google');
+  (17, 'gemini-3.1-flash-image', 'gemini-3', 'Google')
+ON CONFLICT (model_id) DO UPDATE SET name = EXCLUDED.name, family = EXCLUDED.family, provider = EXCLUDED.provider;
 
 -- 82 mappings. The three sources name models in three different ways:
 --   billing 'gemini-embedding-001'  <->  monitoring 'gemini-embedding-1.0'
@@ -120,7 +124,8 @@ INSERT INTO dim_model_alias (source, raw_name, model_id) VALUES
   ('monitoring', 'gemini-embedding-2', 10),
   ('gateway', 'gemini/gemini-3.6-flash', 11),
   ('gateway', 'gemini/gemini-3.5-flash-lite', 12),
-  ('gateway', 'gemini/gemini-2.5-flash', 2);
+  ('gateway', 'gemini/gemini-2.5-flash', 2)
+ON CONFLICT (source, raw_name) DO UPDATE SET model_id = EXCLUDED.model_id;
 
 -- 73 measurement aliases: 13 monitoring
 -- measures + 60 invoice SKUs. Replaces guessing names with
@@ -198,7 +203,8 @@ INSERT INTO dim_metric_alias (source, raw_name, label, measures, kind, metric_ki
   ('billing_sku', 'EE44-9F76-4702', 'Generate content output token count gemini 4 hydrogen text', 'token', 'output', NULL, NULL),
   ('billing_sku', 'F2C1-F842-5D84', 'Generate_content text input token count for gemini 3 flash', 'token', 'input', NULL, NULL),
   ('billing_sku', 'F9BE-D8E8-69E9', 'Generate content output token count gemini 3.5 flash text', 'token', 'output', NULL, NULL),
-  ('billing_sku', 'FB70-0CFB-9533', 'Generate_content text input token count for gemini 3 pro short', 'token', 'input', NULL, NULL);
+  ('billing_sku', 'FB70-0CFB-9533', 'Generate_content text input token count for gemini 3 pro short', 'token', 'input', NULL, NULL)
+ON CONFLICT (source, raw_name) DO UPDATE SET label = EXCLUDED.label, measures = EXCLUDED.measures, kind = EXCLUDED.kind, metric_kind = EXCLUDED.metric_kind, value_type = EXCLUDED.value_type;
 
 -- 13 OFFICIAL prices from Cloud Billing Catalog (USD / 1 million tokens).
 -- This table used to be EMPTY. Each model takes the price of the SKU with the
@@ -218,10 +224,12 @@ INSERT INTO ref_price (model_id, effective_from, price_input, price_output, pric
   (10, '2026-08-13', 0.20000000, NULL, NULL, 'google'),
   (11, '2026-08-13', 0.75000000, 3.75000000, NULL, 'google'),
   (12, '2026-08-13', 0.30000000, 2.50000000, 0.03000000, 'google'),
-  (17, '2026-08-13', 0.50000000, 3.00000000, NULL, 'google');
+  (17, '2026-08-13', 0.50000000, 3.00000000, NULL, 'google')
+ON CONFLICT (model_id, effective_from) DO UPDATE SET price_input = EXCLUDED.price_input, price_output = EXCLUDED.price_output, price_cached = EXCLUDED.price_cached, source = EXCLUDED.source;
 
 -- Hard-coded FX rate (decision M-F). Pull it from an API later; the structure stays.
-INSERT INTO ref_fx (day, vnd_per_usd, source) VALUES ('2026-08-08', 25200, 'hardcoded (app.js)');
+INSERT INTO ref_fx (day, vnd_per_usd, source) VALUES ('2026-08-08', 25200, 'hardcoded (app.js)')
+ON CONFLICT (day) DO UPDATE SET vnd_per_usd = EXCLUDED.vnd_per_usd, source = EXCLUDED.source;
 
 -- Ralli is capped by TOKENS, six other agents by MONEY. No conversion.
 -- Tools Quizzer has no budget: app.js already dropped it from the list.
@@ -232,4 +240,5 @@ INSERT INTO ref_budget (agent_id, month, budget_usd, budget_tokens) VALUES
   (5, '2026-08-01', 20, NULL),
   (6, '2026-08-01', 20, NULL),
   (7, '2026-08-01', 20, NULL),
-  (8, '2026-08-01', NULL, 50000000);
+  (8, '2026-08-01', NULL, 50000000)
+ON CONFLICT (agent_id, month) DO UPDATE SET budget_usd = EXCLUDED.budget_usd, budget_tokens = EXCLUDED.budget_tokens;

@@ -33,12 +33,14 @@ class AgentMergeTests(unittest.TestCase):
                  dict(day="2026-10-27", agent_id=9, method="m", response_code=200, calls=4)]
         lat = [dict(day="2026-10-27", agent_id=5, samples=2, enough_samples=0),
                dict(day="2026-10-27", agent_id=9, samples=50, enough_samples=1)]
-        answers = iter([codes, lat, AGENTS])
+        routes = [dict(day="2026-10-27", agent_id=9, route="vertex", calls=1, total_tokens=5, cost_usd=0)]
+        answers = iter([codes, lat, AGENTS, routes])
         with patch.object(store, "_rows", side_effect=lambda *a, **k: next(answers)):
             out = store.performance(None, "%s", "2026-10-27", "2026-10-27")
         self.assertEqual(sum(x["calls"] for x in out["response_codes"] if x["agent_id"] == 5), 7)
         self.assertEqual(len(out["latency"]), 1)
         self.assertEqual(out["latency"][0]["samples"], 50)
+        self.assertEqual([x["agent_id"] for x in out["routes"]], [5])
 
 
 if __name__ == "__main__":

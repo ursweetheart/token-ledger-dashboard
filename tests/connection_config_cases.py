@@ -1,20 +1,22 @@
 """Opt-in dependency-backed behavioral tests for connection rendering and budgets."""
 import copy
+import re
 import unittest
+import pytest
 from backend.connection_config import (validate_profile, render_routes, render_registry,
     quota_metadata, integration_template, Conflict, load_yaml, deployment_env_digest,
-    routable_catalog, verification_model, route_id)
+    routable_catalog, verification_model, verification_plan, route_id)
 
 
 def profile(code='support-helper'):
     return {'code':code,'name':'Support','user_mode':'single','reporting_start_date':'2026-09-26',
             'active':True,'secret_ref':'KEY_MANAGED_TEST','models':[{'alias':'test','upstream':'gemini/test'}],
-            'rpm':15,'tpm':1000,'budget':{'mode':'finite','usd':10},'quota_response_mode':'batch'}
+            'budget':{'mode':'finite','usd':10},'quota_response_mode':'batch'}
 
 
 class ConfigTests(unittest.TestCase):
     def test_reject_invalid_fields(self):
-        for name,value in [('rpm',True),('tpm',0),('secret_ref','../../file'),
+        for name,value in [('secret_ref','../../file'),
                            ('quota_response_mode','single'),('budget',{'mode':'finite','usd':float('nan')})]:
             with self.subTest(name=name):
                 p=profile(); p[name]=value
@@ -22,13 +24,13 @@ class ConfigTests(unittest.TestCase):
         p=profile(); p['models'][0]['alias']='*'
         with self.assertRaises(ValueError): validate_profile(p)
 
-    def test_empty_rate_limit_omitted_from_route(self):
-        p=profile(); p['rpm']=None
-        p=validate_profile(p)
-        result,_=render_routes({'model_list':[],'router_settings':{'enable_tag_filtering':True}},[p],[])
-        params=result['model_list'][0]['litellm_params']
-        self.assertNotIn('rpm',params)
-        self.assertEqual(params['tpm'],1000)
+    def test_rate_limits_are_accepted_from_old_profiles_and_never_rendered(self):
+        for old in ({}, {'rpm':2000,'tpm':None}):
+            with self.subTest(old=old):
+                p=validate_profile({**profile(),**old})
+                self.assertFalse({'rpm','tpm'} & set(p))
+                result,_=render_routes({'model_list':[],'router_settings':{'enable_tag_filtering':True}},[p],[])
+                self.assertFalse({'rpm','tpm'} & set(result['model_list'][0]['litellm_params']))
 
     def test_zero_and_unlimited_are_distinct(self):
         p=profile(); p['budget']['usd']=0
@@ -88,6 +90,52 @@ class ConfigTests(unittest.TestCase):
 
     def test_duplicate_yaml_rejected(self):
         with self.assertRaises(ValueError): load_yaml('version: 1\nversion: 2')
+
+
+def vertex(auth, **extra):
+    provider = {'vertex_express': 'gemini', 'vertex_sa': 'vertex_ai'}[auth]
+    p = profile(); p['auth_type'] = auth
+    p['models'] = [{'alias': 'test', 'upstream': provider + '/test'}]
+    p.update(extra)
+    return p
+
+
+class VertexTests(unittest.TestCase):
+    ROUTES = {'model_list': [], 'router_settings': {'enable_tag_filtering': True}}
+
+    def params(self, p):
+        return render_routes(self.ROUTES, [validate_profile(p)], [])[0]['model_list'][0]['litellm_params']
+
+    def test_api_key_profile_unchanged(self):
+        p = profile()
+        self.assertEqual(validate_profile(p), validate_profile({**p, 'auth_type': 'api_key'}))
+        self.assertNotIn('auth_type', validate_profile(p))
+        self.assertNotIn('api_base', self.params(p))
+
+    def test_express_route_has_fixed_endpoint(self):
+        params = self.params(vertex('vertex_express'))
+        self.assertEqual(params['api_base'], 'https://aiplatform.googleapis.com/v1/publishers/google')
+        self.assertEqual(params['api_key'], 'os.environ/KEY_MANAGED_TEST')
+
+    def test_service_account_route_uses_file(self):
+        params = self.params(vertex('vertex_sa', vertex_project='my-project'))
+        self.assertNotIn('api_key', params)
+        self.assertEqual((params['vertex_project'], params['vertex_location']), ('my-project', 'global'))
+        self.assertEqual(params['vertex_credentials'], '/app/vertex-keys/KEY_MANAGED_TEST.json')
+
+    def test_rejections(self):
+        wrong = {'alias': 'test', 'upstream': 'gemini/test'}
+        cases = [vertex('vertex_sa', vertex_project='p', models=[wrong]),
+                 vertex('vertex_express', models=[{'alias': 'test', 'upstream': 'vertex_ai/test'}]),
+                 {**profile(), 'models': [{'alias': 'test', 'upstream': 'vertex_ai/test'}]},
+                 {**profile(), 'auth_type': 'other'},
+                 {**profile(), 'vertex_project': 'p'},
+                 {**profile(), 'api_base': 'https://example.com'},
+                 vertex('vertex_sa'),
+                 vertex('vertex_sa', vertex_project='p', vertex_location='evil.example/x')]
+        for case in cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError): validate_profile(case)
 
 
 def with_models(*pairs):
@@ -152,3 +200,79 @@ class ProviderTests(unittest.TestCase):
     def test_template_never_shows_wildcard(self):
         text=integration_template(with_models(('anthropic/*','anthropic/*')),'http://gateway-lb:4000','n','host')
         self.assertIn('GATEWAY_MODEL=<provider>/<model>',text); self.assertNotIn('*',text)
+
+
+def two_route_profile(**entry):
+    own = {'auth_type': 'vertex_sa', 'secret_ref': 'VSA_' + 'B' * 16, 'vertex_project': 'demo-project'}
+    own.update(entry)
+    return {'code': 'two-routes', 'name': 'Two routes', 'user_mode': 'single',
+            'reporting_start_date': '2026-12-30', 'active': True, 'secret_ref': 'KEY_MANAGED_' + 'A' * 16,
+            'quota_response_mode': 'batch', 'budget': {'mode': 'unlimited'},
+            'models': [{'alias': 'studio', 'upstream': 'gemini/gemini-3.5-flash-lite'},
+                       {'alias': 'vertex', 'upstream': 'vertex_ai/gemini-3.5-flash-lite', **own}]}
+
+
+def test_each_entry_is_routed_with_its_own_credential_under_one_tag():
+    p = validate_profile(two_route_profile())
+    routes, _ = render_routes({'router_settings': {'enable_tag_filtering': True}}, [p], {})
+    studio, vertex = [r['litellm_params'] for r in routes['model_list']]
+    assert studio['api_key'] == 'os.environ/KEY_MANAGED_' + 'A' * 16 and 'vertex_credentials' not in studio
+    assert vertex['vertex_credentials'].endswith('VSA_' + 'B' * 16 + '.json') and 'api_key' not in vertex
+    assert studio['tags'] == vertex['tags'] == ['two-routes']
+    assert [alias for _, alias in verification_plan(p, None, None)] == ['studio', 'vertex']
+
+
+def test_entry_prefix_must_match_the_entry_credential():
+    profile = two_route_profile()
+    profile['models'][1] = {'alias': 'vertex', 'upstream': 'vertex_ai/x', 'secret_ref': 'KEY_MANAGED_' + 'C' * 16}
+    with pytest.raises(ValueError, match=r'models.upstream \(vertex\)'):
+        validate_profile(profile)
+
+
+def test_wildcard_only_credentials_each_need_a_test_model():
+    profile = two_route_profile()
+    profile['models'] = [{'alias': 'gemini/*', 'upstream': 'gemini/*'},
+                         {**profile['models'][1], 'alias': 'vertex_ai/*', 'upstream': 'vertex_ai/*'}]
+    p = validate_profile(profile)
+    catalog = lambda: {'models': {'gemini': ['gemini/a'], 'vertex_ai': ['vertex_ai/b']}}
+    with pytest.raises(ValueError, match='test_model'):
+        verification_plan(p, 'gemini/a', catalog)
+    assert verification_plan(p, 'gemini/a, vertex_ai/b', catalog) == [
+        ('gemini/a', 'gemini/*'), ('vertex_ai/b', 'vertex_ai/*')]
+
+class AddedRoutesTests(unittest.TestCase):
+    ENTRY = {'alias': 'dms-vertex', 'upstream': 'vertex_ai/m', 'auth_type': 'vertex_sa',
+             'secret_ref': 'VSA_' + 'B' * 16, 'vertex_project': 'demo-project'}
+    BASE = {'router_settings': {'enable_tag_filtering': True}, 'model_list': [
+        {'model_name': 'gemini/*', 'litellm_params': {'model': 'gemini/*', 'tags': ['dms-feedback']}},
+        {'model_name': 'shared', 'litellm_params': {'model': 'gemini/s'}},
+        {'model_name': 'other', 'litellm_params': {'model': 'gemini/o', 'tags': ['crm']}}]}
+
+    def added(self, **entry):
+        return validate_profile({'code': 'dms-feedback', 'mode': 'add_routes', 'models': [{**self.ENTRY, **entry}]})
+
+    def test_each_added_route_needs_its_own_credential(self):
+        for models in ([{'alias': 'a', 'upstream': 'gemini/m'}], [{**self.ENTRY, 'upstream': 'gemini/m'}]):
+            with self.assertRaises(ValueError):
+                validate_profile({'code': 'dms-feedback', 'mode': 'add_routes', 'models': models})
+
+    def test_names_that_touch_a_reachable_route_are_refused(self):
+        for alias, upstream, hit in [('gemini/dms-vertex', 'vertex_ai/m', 'gemini/*'),
+                                     ('shared', 'vertex_ai/m', 'shared')]:
+            with self.subTest(alias=alias):
+                with self.assertRaisesRegex(Conflict, 'overlaps.*' + re.escape(hit)):
+                    render_routes(self.BASE, [self.added(alias=alias, upstream=upstream)], [])
+        render_routes(self.BASE, [self.added(alias='other')], [])  # another agent's name is separated by tag
+
+    def test_add_and_remove_leave_hand_written_routes_alone(self):
+        result, owned = render_routes(self.BASE, [self.added()], [])
+        self.assertEqual(result['model_list'][:3], self.BASE['model_list'])
+        self.assertEqual(result['model_list'][3]['litellm_params']['tags'], ['dms-feedback'])
+        removed, _ = render_routes(result, [validate_profile(
+            {'code': 'dms-feedback', 'mode': 'add_routes', 'models': []})], owned)
+        self.assertEqual(removed['model_list'], self.BASE['model_list'])
+
+    def test_registry_is_not_touched(self):
+        registry = {'version': 1, 'agents': []}
+        self.assertEqual(render_registry(registry, [self.added()])['agents'], [])
+

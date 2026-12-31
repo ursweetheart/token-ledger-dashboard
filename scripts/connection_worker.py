@@ -24,7 +24,7 @@ def configured_worker():
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument('command',choices=['bootstrap','serve','once'])
+    parser.add_argument('command',choices=['bootstrap','serve','once','schedule-price-reload'])
     parser.add_argument('--port',type=int,default=8766)
     parser.add_argument('--config',type=Path,help='Explicit local JSON environment configuration')
     args = parser.parse_args()
@@ -33,6 +33,8 @@ def main():
     worker = configured_worker()
     if args.command == 'bootstrap':
         print(worker.bootstrap())
+    elif args.command == 'schedule-price-reload':
+        print(worker.schedule_price_reload())
     elif args.command == 'once':
         worker.drain()
     else:

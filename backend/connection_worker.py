@@ -16,6 +16,7 @@ import shutil
 import sys
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -29,12 +30,41 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from db import gateway_registry, connect
 from .connection_store import ConnectionStore
-from .connection_config import (Conflict, REF, digest, render_routes, render_registry,
+from .connection_config import (adds_routes, added_plan, covers, Conflict, REF, digest, render_routes, render_registry,
     registry_row, quota_metadata, validate_budget, integration_template, route_id, load_yaml,
-    deployment_env_digest, routable_catalog, is_wildcard, verification_model, concrete_alias,
-    CatalogUnavailable)
+    deployment_env_digest, routable_catalog, is_wildcard, verification_plan, credential,
+    CatalogUnavailable, VERTEX_KEY_MOUNT)
+from .gateway import (QUOTA_FIELD, LOG_FIELD, is_managed_alias, merge_quota, parse_amount,
+    quota_of)
 
 LOCK = 74120926
+# Serialises read-merge-write of a key's quota. Not `Worker.lock`: that one refuses at once while
+# a deployment runs, and blocking an agent from the Setting tab must still work then.
+QUOTA_WRITE = threading.Lock()
+PRICE_RELOAD_HOURS = 24
+VERTEX_TOKEN_URI = 'https://oauth2.googleapis.com/token'
+VERTEX_KEY_LIMIT = 16 * 1024
+
+
+def parse_vertex_key(value):
+    """Keep only known service-account fields. Errors never quote the file.
+
+    Other credential types (external_account, ...) can read local files or call any URL.
+    """
+    if not isinstance(value, str) or len(value.encode()) > VERTEX_KEY_LIMIT:
+        raise ValueError('Key file must be JSON text of at most 16 KB')
+    try:
+        data = json.loads(value)
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict) or data.get('type') != 'service_account':
+        raise ValueError('Key file must be a service_account JSON key')
+    if data.get('token_uri') != VERTEX_TOKEN_URI or data.get('universe_domain', 'googleapis.com') != 'googleapis.com':
+        raise ValueError('Key file must use the Google OAuth token endpoint')
+    required = ('project_id', 'private_key_id', 'private_key', 'client_email')
+    if any(not isinstance(data.get(name), str) or not data[name] for name in required):
+        raise ValueError('Key file is missing service account fields')
+    return {name: data[name] for name in ('type', *required, 'client_id', 'token_uri') if name in data}
 
 
 def restricted_directory(path):
@@ -80,13 +110,21 @@ class Gateway:
     def call(self, path, data=None, key=None, query=None):
         if path not in {'/key/generate','/key/delete','/key/list','/key/update',
                         '/health/liveliness','/v1/chat/completions','/model/info',
-                        '/public/providers','/public/litellm_model_cost_map'}:
+                        '/public/providers','/public/litellm_model_cost_map',
+                        '/schedule/model_cost_map_reload'}:
             raise ValueError('Unsupported Gateway action')
         url = self.url + path
+        if path == '/schedule/model_cost_map_reload':
+            url += '?' + urllib.parse.urlencode({'hours': PRICE_RELOAD_HOURS})
         if path == '/key/list':
-            if query is None or set(query) != {'key_alias'}:
-                raise ValueError('Key listing requires an exact alias filter')
-            url += '?' + urllib.parse.urlencode({'return_full_object':'true','size':100,**query})
+            # Hai dạng truy vấn được phép: lọc đúng một alias (dùng cho thao tác
+            # kết nối), hoặc phân trang toàn bộ (dùng cho tab Setting đọc hạn mức).
+            if query and set(query) == {'key_alias'}:
+                url += '?' + urllib.parse.urlencode({'return_full_object':'true','size':100,**query})
+            elif query and set(query) <= {'page','size','return_full_object'}:
+                url += '?' + urllib.parse.urlencode(query)
+            else:
+                raise ValueError('Key listing requires an exact alias filter or a pagination query')
         request = urllib.request.Request(url, data=None if data is None else json.dumps(data).encode(),
             headers={'Authorization': 'Bearer ' + (key if key is not None else self.master),
                      'Content-Type': 'application/json'})
@@ -255,8 +293,12 @@ class Worker:
                 raise ValueError(f'Provider "{provider}" is not routable by the pinned Gateway')
             if not is_wildcard(m) and m['upstream'] not in catalog['models'][provider]:
                 raise ValueError(f'Model "{m["upstream"]}" is not a chat model in the Gateway catalog')
-        if p['secret_ref'] not in self.secrets():
-            raise ValueError('Import provider secret before using its reference')
+        for auth, secret_ref, _, _ in {credential(p, m) for m in p['models']}:
+            if auth == 'vertex_sa':
+                if secret_ref not in self.vertex_keys():
+                    raise ValueError('Upload the service account file before using its reference')
+            elif secret_ref not in self.secrets():
+                raise ValueError('Import provider secret before using its reference')
         routes, ownership = render_routes(original, profiles, baseline['ownership'])
         registry = render_registry(load_yaml(self.paths['registry'].read_text(encoding='utf-8-sig')), profiles)
         gateway_registry.apply_config(cn, gateway_registry.parse_config(yaml.safe_dump(registry)), True)
@@ -267,15 +309,40 @@ class Worker:
                 'routes': routes, 'registry': registry, 'ownership': ownership,
                 'changes': {'agent': code, 'instances': ['litellm-1','litellm-2'],
                             'keys': 'issue separately after apply', 'shared_upstream':
-                            sum(x['secret_ref'] == p['secret_ref'] for x in profiles) > 1,
+                            any(sum(ref in {credential(x, m)[1] for m in x['models']} for x in profiles) > 1
+                                for ref in {credential(p, m)[1] for m in p['models']}),
                             # Keys carry models ["*"], so any route without a tag is reachable.
                             'untagged_routes': sorted({r.get('model_name') for r in deployed
                                                        if not (r.get('litellm_params') or {}).get('tags')})}}
 
+    def vertex_key_dir(self):
+        return self.state / 'vertex-keys'
+
+    def vertex_keys(self):
+        return {p.stem for p in self.vertex_key_dir().glob('*.json') if REF.fullmatch(p.stem)}
+
+    def import_vertex_key(self, value):
+        key = parse_vertex_key(value)
+        with self.lock():
+            folder = self.vertex_key_dir()
+            folder.mkdir(mode=0o700, exist_ok=True)
+            reference = 'KEY_MANAGED_' + uuid.uuid4().hex.upper()
+            # Never overwritten: a rollback still needs the previous file.
+            atomic_write(folder / f'{reference}.json', json.dumps(key).encode())
+        return {'secret_ref': reference, **{name: key[name]
+                for name in ('client_email', 'project_id', 'private_key_id')}}
+
+    def schedule_price_reload(self):
+        # Stored in the Gateway database and polled by every instance, so one call is enough.
+        self.gateways[0].call('/schedule/model_cost_map_reload', {})
+        return {'price_reload_hours': PRICE_RELOAD_HOURS}
+
     def compose(self, *args):
         command = ['docker','compose','--project-directory',str(self.root),'-f',str(self.root/'docker-compose.yml')]
-        if self.paths['override'].exists():
-            command += ['-f',str(self.paths['override'])]
+        # runtime.yaml (written by scripts/dashboard.py) publishes the ports the health check calls.
+        for path in (self.state/'runtime.yaml', self.paths['override']):
+            if path.exists():
+                command += ['-f',str(path)]
         command += list(args)
         result = subprocess.run(command, cwd=self.root, capture_output=True, timeout=180)
         if result.returncode:
@@ -307,6 +374,12 @@ class Worker:
                             if str((r.get('model_info') or {}).get('id','')).startswith('connection-')}
             if not expected_ids.issubset(loaded_ids):
                 raise RuntimeError('Gateway has not loaded the managed route revision')
+            key_files = {(r.get('litellm_params') or {}).get('vertex_credentials')
+                         for r in candidate.get('model_list',[])}
+            for mounted in sorted(k for k in key_files if str(k).startswith(VERTEX_KEY_MOUNT + '/')):
+                stored = self.vertex_key_dir() / mounted.rsplit('/', 1)[1]
+                if digest(self.compose('exec','-T',service,'cat',mounted)) != digest(stored.read_bytes()):
+                    raise RuntimeError('Gateway Vertex key file mismatch')
             required = self.secrets()
             # Values remain in memory and never become an exception or log body.
             raw = self.compose('exec','-T',service,'env').decode()
@@ -475,11 +548,19 @@ class Worker:
                         applied = [r['applied'] for r in cur.fetchall()] + [candidate['profile']]
                     # Preserve legacy tags from the deployment environment, remove only managed codes.
                     legacy_chat = os.environ.get('QUOTA_CHAT_TAGS', 'contact-center,sale-agent,tla-hd,ralli').split(',')
-                    managed = {p['code'] for p in applied}
-                    chat = sorted((set(legacy_chat)-managed) | {p['code'] for p in applied if p['quota_response_mode']=='chat'})
-                    services = {service: {'env_file': [str(self.paths['environment'])], 'environment': {
+                    full = [p for p in applied if not adds_routes(p)]  # added routes keep the agent's behaviour
+                    managed = {p['code'] for p in full}
+                    chat = sorted((set(legacy_chat)-managed) | {p['code'] for p in full if p['quota_response_mode']=='chat'})
+                    # No managed.env until an API key is imported (a key file alone creates none),
+                    # and Compose refuses a missing env file.
+                    env_files = [str(self.paths['environment'])] if self.paths['environment'].exists() else []
+                    services = {service: {'env_file': env_files, 'environment': {
                         'MANAGED_SECRET_REFS': ','.join(sorted(self.secrets())), 'QUOTA_CHAT_TAGS': ','.join(chat)}}
                         for service in ('litellm-1','litellm-2')}
+                    if self.vertex_key_dir().is_dir():
+                        for service in services:
+                            services[service]['volumes'] = [{'type':'bind','source':str(self.vertex_key_dir()),
+                                                             'target':VERTEX_KEY_MOUNT,'read_only':True}]
                     for index,service in enumerate(('litellm-1','litellm-2')):
                         endpoint = urllib.parse.urlsplit(self.gateways[index].url)
                         if endpoint.hostname in {'127.0.0.1','localhost'} and endpoint.scheme=='http' and endpoint.port:
@@ -500,7 +581,8 @@ class Worker:
                         cur.execute('UPDATE gateway_connection_deployment SET baseline=%s', (Json(baseline),))
                         # Profile, baseline and terminal checkpoint commit together: a restart
                         # must never restore old files after the new applied profile committed.
-                        self.store.stage(operation_id, 'applied', 'applied', {'reporting': 'awaiting-refresh', 'access': 'key-not-issued'}, cursor=cur)
+                        access = 'existing-keys' if adds_routes(candidate['profile']) else 'key-not-issued'
+                        self.store.stage(operation_id, 'applied', 'applied', {'reporting': 'awaiting-refresh', 'access': access}, cursor=cur)
                 except Exception as exc:
                     cn.rollback()
                     if op['status'] == 'queued' and not (self.state/'snapshots'/operation_id/'manifest.json').exists():
@@ -525,9 +607,9 @@ class Worker:
                     cwd=self.root, capture_output=True, timeout=180,
                     env={**os.environ,'TOKEN_LEDGER_DSN':self.ledger_dsn,'GATEWAY_DSN':self.gateway_dsn})
                 self.store.stage(operation_id,'applied','applied',{'reporting': 'refresh-complete' if result.returncode==0 else 'refresh-pending',
-                    'access':'key-not-issued'})
+                    'access':access})
             except (OSError, subprocess.TimeoutExpired):
-                self.store.stage(operation_id,'applied','applied',{'reporting':'refresh-pending','access':'key-not-issued'})
+                self.store.stage(operation_id,'applied','applied',{'reporting':'refresh-pending','access':access})
         return self.store.operation(operation_id)
 
     def issue(self, operation_id):
@@ -653,6 +735,51 @@ class Worker:
             self.store.stage(operation_id,'updated','updated',{'key_alias':alias,'budget':op['payload']['budget']})
             return self.store.operation(operation_id)
 
+    # Hạn mức cho tab Setting. Đây là nơi DUY NHẤT giữ master key, nên cả đọc lẫn
+    # sửa hạn mức của dashboard đi qua đây thay vì để container `api` giữ khoá.
+    def quota_list(self):
+        """Mọi virtual key kèm metadata và spend (phân trang)."""
+        gateway = self.gateways[0]
+        out, page = [], 1
+        while True:
+            _, data = gateway.call('/key/list',
+                query={'page':page,'size':100,'return_full_object':'true'})
+            keys = (data or {}).get('keys') or []
+            out.extend(k for k in keys if isinstance(k, dict))
+            total = (data or {}).get('total_pages') or 1
+            # Chặn vòng lặp vô hạn nếu Gateway trả total_pages sai kiểu/quá lớn.
+            if not isinstance(total, int) or page >= total or page >= 50:
+                return {'keys': out}
+            page += 1
+
+    def _write_quota(self, key_alias, amount, actor, add=False):
+        """ĐỌC - GỘP - GHI LẠI CẢ CỤC cho một khoá KHÔNG do tab Kết nối quản lý."""
+        if not isinstance(key_alias, str) or not key_alias:
+            raise ValueError('key_alias required')
+        if not isinstance(actor, str) or not actor:
+            raise ValueError('actor required')
+        amount = parse_amount(amount)
+        # Từ chối trước mọi lệnh gọi Gateway: khoá do tab Kết nối cấp chỉ sửa ở tab đó.
+        if is_managed_alias(key_alias):
+            raise Conflict('Key này do tab Kết nối agent quản lý. Sửa hạn mức ở tab đó (cần khoá quản trị).')
+        gateway = self.gateways[0]
+        with QUOTA_WRITE:
+            key = gateway.key(key_alias)
+            if key is None:
+                raise KeyError(key_alias)
+            new_quota = (quota_of(key) or 0.0) + amount if add else amount
+            metadata = merge_quota(key.get('metadata') or {}, new_quota, actor)
+            gateway.call('/key/update', {'key_alias':key_alias, 'metadata':metadata})
+        return {'key_alias':key_alias, 'metadata':metadata}
+
+    def quota_set(self, key_alias, amount, actor):
+        """Đặt hạn mức thành một con số."""
+        return self._write_quota(key_alias, amount, actor)
+
+    def quota_top_up(self, key_alias, amount, actor):
+        """Cộng thêm vào hạn mức hiện có (chưa có thì coi như 0)."""
+        return self._write_quota(key_alias, amount, actor, add=True)
+
     def verify(self, operation_id, virtual_key, test_model=None):
         with self.lock():
             return self._verify(operation_id,virtual_key,test_model)
@@ -668,20 +795,36 @@ class Worker:
         p = self.store.profile(op['code'])['applied']
         if not p:
             raise Conflict('Apply before verification')
+        if adds_routes(p):
+            return self._verify_added(op, p, virtual_key, test_model)
         # Checked before any billable request; the catalog is fetched only for wildcard-only profiles.
         try:
-            model, route_alias = verification_model(p, test_model,
-                None if concrete_alias(p) else self.catalog())
+            (model, route_alias), *others = verification_plan(p, test_model, self.catalog)
         except ValueError as exc:
             self.store.stage(operation_id,'failed','request',{'gateway':'failed','reason':str(exc),
                              'external_agent':'awaiting-agent-request'})
             raise
         self.store.stage(operation_id,'running','request')
-        try:
-            headers, response = self.gateways[0].call('/v1/chat/completions',{
-                'model':model, 'messages':[{'role':'user','content':'Reply OK.'}],
-                'max_tokens':8,'user':'svc.'+p['code'] if p['user_mode']=='single' else 'connection-check',
+        end_user = 'svc.'+p['code'] if p['user_mode']=='single' else 'connection-check'
+        def probe(name):
+            return self.gateways[0].call('/v1/chat/completions',{
+                'model':name, 'messages':[{'role':'user','content':'Reply OK.'}],
+                'max_tokens':8,'user':end_user,
                 'metadata':{'connection_check_id':operation_id}}, key=virtual_key)
+        # Every other credential must answer on its own route before the ledger check starts.
+        for other, alias in others:
+            try:
+                headers, _ = probe(other)
+                problem = (None if headers.get('x-litellm-model-id') == route_id(p['code'],alias)
+                           else 'did not reach its own route')
+            except RuntimeError as exc:
+                problem = str(exc)
+            if problem:
+                self.store.stage(operation_id,'failed','request',{'gateway':'failed',
+                    'reason':f'Model {alias}: {problem}','external_agent':'awaiting-agent-request'})
+                return self.store.operation(operation_id)
+        try:
+            headers, response = probe(model)
             correlation = headers.get('x-litellm-call-id')
             rid = headers.get('x-litellm-model-id')
             hook_spec = importlib.util.spec_from_file_location('connection_quota_hook',
@@ -709,6 +852,81 @@ class Worker:
             self.store.stage(operation_id,'failed','request',{'gateway':'failed','reason':str(exc),
                             'external_agent':'awaiting-agent-request'})
         return self.store.operation(operation_id)
+
+    def _verify_added(self, op, p, virtual_key, test_model):
+        """Every added name must be answered by its added route."""
+        operation_id = str(op['id'])
+        def finish(status, reason):
+            self.store.stage(operation_id,status,'request',{'gateway':status,'reason':reason,
+                             'external_agent':'awaiting-agent-request'})
+        try:
+            if not p['models']:
+                raise ValueError('This agent has no added route to verify')
+            plan = added_plan(p, test_model, self.catalog)
+        except ValueError as exc:
+            finish('failed', str(exc))
+            raise
+        self.store.stage(operation_id,'running','request')
+        problems = []
+        for model, alias in plan:
+            try:
+                headers, _ = self.gateways[0].call('/v1/chat/completions',{
+                    'model':model, 'messages':[{'role':'user','content':'Reply OK.'}], 'max_tokens':8,
+                    'user':'svc.'+p['code'], 'metadata':{'connection_check_id':operation_id}}, key=virtual_key)
+                if headers.get('x-litellm-model-id') != route_id(p['code'],alias):
+                    problems.append(f'Model {alias}: did not reach its own route')
+            except RuntimeError as exc:
+                problems.append(f'Model {alias}: {exc}')
+        finish('failed' if problems else 'verified', '; '.join(problems) or 'Every added route answered')
+        return self.store.operation(operation_id)
+
+    def agent_keys(self, code):
+        """Active keys tagged for the agent; aliases and model names only, never a key value."""
+        now = datetime.now(timezone.utc)
+        keys = []
+        for k in self.quota_list()['keys']:
+            expires = k.get('expires')
+            if (code not in ((k.get('metadata') or {}).get('tags') or []) or k.get('blocked') or
+                    (expires and datetime.fromisoformat(str(expires).replace('Z','+00:00')) <= now)):
+                continue
+            keys.append({'key_alias': k.get('key_alias'), 'models': k.get('models') or []})
+        return keys
+
+    def agent(self, code):
+        """Routes carrying the agent's tag, without credentials, and the keys that may call them."""
+        owned = set((self.baseline() or {}).get('ownership') or [])
+        routes = []
+        for r in load_yaml(self.paths['routes'].read_text(encoding='utf-8-sig')).get('model_list', []):
+            params = r.get('litellm_params') or {}
+            if code not in (params.get('tags') or []):
+                continue
+            upstream = str(params.get('model', ''))
+            provider = upstream.split('/', 1)[0]
+            vertex = provider == 'vertex_ai' or 'aiplatform.googleapis.com' in str(params.get('api_base', ''))
+            routes.append({'name': r.get('model_name'), 'upstream': upstream,
+                           'path': 'vertex' if vertex else 'ai_studio' if provider == 'gemini' else provider,
+                           'added': (r.get('model_info') or {}).get('id') in owned})
+        return {'routes': routes, 'keys': self.agent_keys(code)}
+
+    def add_key_model(self, code, key_alias, model):
+        """Let one existing key call one applied added name; nothing else on the key changes."""
+        with self.lock():
+            p = self.store.profile(code)['applied']
+            if not p or not adds_routes(p) or model not in {m['alias'] for m in p['models']}:
+                raise ValueError('Apply the added route before allowing it on a key')
+            gateway = self.gateways[0]
+            key = gateway.key(key_alias) if key_alias else None
+            if not key or code not in ((key.get('metadata') or {}).get('tags') or []):
+                raise ValueError('Choose a key of this agent')
+            models = key.get('models') or []
+            if not models or any(m in ('*','all-proxy-models') or covers(m, model) for m in models):
+                return {'key_alias': key_alias, 'models': models}
+            gateway.call('/key/update', {'key_alias': key_alias, 'models': models + [model]})
+            confirmed = gateway.key(key_alias)
+            if (not confirmed or model not in (confirmed.get('models') or []) or
+                    confirmed.get('metadata') != key.get('metadata')):
+                raise Conflict('Key update could not be confirmed; inspect the key at the Gateway')
+            return {'key_alias': key_alias, 'models': confirmed['models']}
 
     def evidence(self, p, correlation, result):
         # The pinned image maps header call ID to metadata, not request_id.
@@ -747,6 +965,8 @@ class Worker:
 
     def template(self, code, context):
         p = self.store.profile(code)['draft']
+        if adds_routes(p):
+            raise ValueError('The agent is already connected; only the model name changes')
         endpoint = self.docker_endpoint if context=='docker' else self.host_endpoint
         return {'text':integration_template(p,endpoint,self.network,context)}
 
@@ -857,16 +1077,31 @@ def build_app(worker, credential):
                 return worker.reconcile(body['code'],body['revision'],body['accept_hash'])
             if action=='verify' and {'operation_id','virtual_key'} <= set(body) <= {'operation_id','virtual_key','test_model'}:
                 return worker.verify(str(uuid.UUID(body['operation_id'])),body['virtual_key'],body.get('test_model'))
+            if action=='agent' and set(body)=={'code'}:
+                return worker.agent(body['code'])
+            if action=='key-model' and set(body)=={'code','key_alias','model'}:
+                return worker.add_key_model(body['code'],body['key_alias'],body['model'])
             if action=='catalog' and not body:
                 return worker.catalog()
             if action=='secret' and set(body)=={'value'}:
                 return worker.import_secret(body['value'])
+            if action=='vertex-secret' and set(body)=={'value'}:
+                return worker.import_vertex_key(body['value'])
+            if action=='quota-list' and not body:
+                return worker.quota_list()
+            if action=='quota-set' and set(body)=={'key_alias','amount','actor'}:
+                return worker.quota_set(body['key_alias'],body['amount'],body['actor'])
+            if action=='quota-top-up' and set(body)=={'key_alias','amount','actor'}:
+                return worker.quota_top_up(body['key_alias'],body['amount'],body['actor'])
             raise ValueError('Unsupported action or fields')
         except Conflict as exc:
             raise HTTPException(409,str(exc)) from None
         except ValueError as exc:
             raise HTTPException(422,str(exc)) from None
         except KeyError:
+            if action.startswith('quota-'):
+                # Shown verbatim in the Setting tab; "profile" would point at the wrong tab.
+                raise HTTPException(404,'No key with that name at the Gateway') from None
             raise HTTPException(404,'Profile or operation not found') from None
         except CatalogUnavailable as exc:
             raise HTTPException(503,str(exc)) from None

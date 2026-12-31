@@ -105,7 +105,7 @@ NGHIỆM THU
      WHERE source='gateway' AND outcome='failure' GROUP BY 1;
     -- chạy hai lần liên tiếp, lần hai phải nạp thêm 0 dòng
 
-Chạy: python db/load_gateway.py [--dry-run] [--full]
+Chạy: python db/load_gateway.py [--dry-run] [--full | --routes-only]
 """
 
 from __future__ import annotations
@@ -202,7 +202,17 @@ BASE_SQL = """
            CASE WHEN (metadata->'usage_object'->'completion_tokens_details'->>'reasoning_tokens') IS NULL
                      THEN NULL
                 ELSE (metadata->'usage_object'->'completion_tokens_details'->>'reasoning_tokens')::bigint > 0
-                END
+                END,
+           -- Duong provider cua luot goi. Vertex express di bang provider `gemini`
+           -- tren endpoint Vertex, nen phai doc ca `api_base`; `api_base` chi de
+           -- phan loai, khong luu. Khong doan tu ten model: bi danh cung co the
+           -- mang tien to `gemini/`.
+           CASE WHEN custom_llm_provider = 'vertex_ai'
+                  OR (custom_llm_provider = 'gemini'
+                      AND position('aiplatform.googleapis.com' in COALESCE(api_base, '')) > 0)
+                     THEN 'vertex'
+                WHEN custom_llm_provider = 'gemini' THEN 'ai_studio'
+                ELSE NULLIF(custom_llm_provider, '') END
       FROM "LiteLLM_SpendLogs"
      WHERE status IS NOT NULL
 """
@@ -212,7 +222,7 @@ COLUMNS = ["call_id", "agent_id", "ts_raw", "tz_confirmed", "ts_local",
            "completion_tokens", "total_tokens", "cached_tokens",
            "source", "cost_usd", "duration_ms", "outcome", "error_code",
            "raw_model", "virtual_key_id", "cache_hit",
-           "output_modality", "thinking_enabled"]
+           "output_modality", "thinking_enabled", "provider_route"]
 
 # Khoa quan tri chung. LiteLLM ghi THANG chuoi nay vao `api_key`, khong bam -
 # nen cot nguon tron hai loai gia tri. Xem COMMENT cua fact_call.virtual_key_id.
@@ -242,6 +252,25 @@ def read_ledger(gw_cn, since, pending_codes=()):
                     'WHERE t = ANY(%s))) ORDER BY "startTime"',
                     (since, list(pending_codes)))
     return cur.fetchall()
+
+
+def fix_routes(cn, gw_cn, dry_run=False):
+    """Relabel old Vertex express calls that migration 019 marked `ai_studio`.
+
+    Unlike `--full`, writes `provider_route` only: `--full` would also move old
+    calls to each account's current unit.
+    """
+    vertex = [r[0] for r in read_ledger(gw_cn, None) if r[-1] == "vertex"]
+    where = f" WHERE source = '{SOURCE}' AND provider_route = 'ai_studio' AND call_id = ANY(%s)"
+    with cn.cursor() as cur:
+        if dry_run:
+            cur.execute("SELECT COUNT(*) FROM fact_call" + where, (vertex,))
+            log.info("  --dry-run: would relabel %d calls to vertex", cur.fetchone()[0])
+            return 0
+        cur.execute("UPDATE fact_call SET provider_route = 'vertex'" + where, (vertex,))
+        log.info("  relabelled %d calls to vertex", cur.rowcount)
+    cn.commit()
+    return 0
 
 
 def resolve_agent(tags, agent_by_code):
@@ -376,7 +405,7 @@ def build_rows(ledger, agent_by_code, models, directory, anchors, units,
          prompt_tokens, completion_tokens, total_tokens,
          cached_tokens, cost_usd, outcome, duration_ms, error_code,
          virtual_key_id, cache_hit, cache_hit_unknown,
-         output_modality, modality_unknown, thinking_enabled) in ledger:
+         output_modality, modality_unknown, thinking_enabled, provider_route) in ledger:
 
         # BẪY 7: BẢN SAO CỦA CÚ CACHE HIT. Bỏ TRƯỚC mọi bước khác, và bỏ CÓ TÊN.
         #
@@ -565,7 +594,7 @@ def build_rows(ledger, agent_by_code, models, directory, anchors, units,
             completion_tokens, total_tokens, cached_tokens,
             SOURCE, cost_usd, duration_ms, outcome, error_code,
             model, virtual_key_id, cache_hit,
-            output_modality, thinking_enabled,
+            output_modality, thinking_enabled, provider_route,
         ))
     # Tra ca `dropped_tokens` / `dropped_ids`: bao cao phai noi duoc BO BAO NHIEU TOKEN va
     # BO DONG NAO, khong chi bo bao nhieu dong.
@@ -582,6 +611,8 @@ def main(argv=None) -> int:
                    help="Gateway ledger connection string. Default: connect.GATEWAY_DSN")
     p.add_argument("--full", action="store_true",
                    help="Ignore the load watermark, read the whole ledger again")
+    p.add_argument("--routes-only", action="store_true",
+                   help="Only correct provider_route of old Vertex calls, load nothing")
     p.add_argument("--dry-run", action="store_true",
                    help="Print what would be loaded, write nothing")
     args = p.parse_args(argv)
@@ -599,6 +630,8 @@ def main(argv=None) -> int:
                 gw_cn.set_session(readonly=True)
                 if args.dry_run:
                     cn.set_session(readonly=True)
+                if args.routes_only:
+                    return fix_routes(cn, gw_cn, args.dry_run)
                 return load(args, cn, ph, gw_cn)
             finally:
                 gw_cn.close()
@@ -689,7 +722,8 @@ def load(args, cn, ph, gw_cn):
                         # NULL VINH VIEN, va bang chi day len tu luot goi
                         # MOI - dung cai bay da mac 31/08 voi duration_ms.
                         " output_modality  = EXCLUDED.output_modality,"
-                        " thinking_enabled = EXCLUDED.thinking_enabled")
+                        " thinking_enabled = EXCLUDED.thinking_enabled,"
+                        " provider_route = EXCLUDED.provider_route")
         cn.commit()
         after = connect.query_one(
             cn, f"SELECT COUNT(*) FROM fact_call WHERE source = '{SOURCE}'")[0]

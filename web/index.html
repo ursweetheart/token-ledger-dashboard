@@ -1145,6 +1145,12 @@
     <div class="hm-scale">hàng cha = nhà cung cấp, hàng con = model bên đó cung cấp · <i>bấm một hàng để bung hoặc thu.</i></div>
     <div class="matrix-note" id="pm-tree-note"></div>
   </div>
+
+  <div class="section-title">Theo đường provider</div>
+  <div class="section">
+    <div class="heatmap-wrap tree-scroll"><table class="heatmap matrix-tree" id="pm-route-table"></table></div>
+    <div class="hm-scale">chỉ tính lượt gọi thành công đi qua Gateway · theo kỳ và ô lọc Agent.</div>
+  </div>
 </div>
 
 <!-- ═══════════════ TAB 6 — CHI PHÍ ═══════════════ -->
@@ -1378,28 +1384,39 @@
           <p>Khai báo agent, provider, model và hạn mức. Lưu bản nháp, xem lại thay đổi, rồi áp dụng lên Gateway.</p>
         </header>
       <form id="connection-form" class="connection-grid">
-        <fieldset><legend>1. Thông tin agent</legend>
-          <label>Mã agent <input class="text-input" name="code" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="96"></label>
+        <fieldset data-full-only><legend>1. Thông tin agent</legend>
+          <label>Mã định danh <input class="text-input" name="code" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="96" aria-describedby="connection-code-help"><small id="connection-code-help">Chữ thường, gạch nối, ví dụ dms-feedback. Dùng để tính token và chi phí; không đổi sau khi tạo.</small></label>
           <label>Tên hiển thị <input class="text-input" name="name" required maxlength="200"></label>
           <label>Người dùng <select class="filter-select" name="user_mode"><option value="single">Một tài khoản dịch vụ</option><option value="multiple">Nhiều người dùng</option></select></label>
           <label>Ngày bắt đầu báo cáo <input class="text-input" name="reporting_start_date" type="date" required></label>
           <label><input name="active" type="checkbox" checked> Đang hoạt động (không tự thu hồi key khi bỏ chọn)</label>
         </fieldset>
         <fieldset><legend>2. Provider và model</legend>
+          <div data-add-only hidden class="connection-extra-fields">
+            <p>Tuyến đang mang tag của agent. Tuyến cấu hình sẵn chỉ xem; trang chỉ sửa và gỡ tuyến do trang thêm.</p>
+            <table class="connection-routes" id="connection-agent-routes"><thead><tr><th>Tên agent gửi</th><th>Model provider</th><th>Đường</th><th>Nguồn</th><th aria-label="Gỡ"></th></tr></thead><tbody></tbody></table>
+          </div>
+          <div data-full-only class="connection-extra-fields">
+          <label>Kiểu xác thực <select class="filter-select" name="auth_type"><option value="api_key">API key</option><option value="vertex_express">Vertex express (API key)</option><option value="vertex_sa">Vertex service account (file)</option></select></label>
+          <p id="connection-express-note" hidden>Danh sách gợi ý lấy từ Gemini API; không chắc Vertex express phục vụ mọi model. Hãy kiểm chứng sau khi áp dụng.</p>
           <label>Tham chiếu khoá provider <input class="text-input" name="secret_ref" required placeholder="KEY_MANAGED_…"></label>
-          <label>Khoá API provider mới <input class="text-input" id="connection-provider-key" type="password" autocomplete="new-password"></label>
-          <button class="btn btn-secondary" type="button" id="connection-import-secret">Lưu key và lấy tham chiếu</button>
+          <label data-auth="key">Khoá API provider mới <input class="text-input" id="connection-provider-key" type="password" autocomplete="new-password"></label>
+          <button class="btn btn-secondary" type="button" id="connection-import-secret" data-auth="key">Lưu key và lấy tham chiếu</button>
+          <label id="connection-vertex-drop" data-auth="file" hidden>Kéo thả file key JSON vào đây, hoặc bấm để chọn
+            <input type="file" id="connection-vertex-file" accept=".json,application/json"></label>
+          <p id="connection-vertex-identity" data-auth="file" hidden></p>
+          <label data-auth="file" hidden>Google Cloud project <input class="text-input" name="vertex_project" pattern="[a-z0-9\-]+" maxlength="63"></label>
+          <label data-auth="file" hidden>Location <input class="text-input" name="vertex_location" pattern="[a-z0-9\-]+" maxlength="63" value="global"></label>
           <label>Provider (lọc gợi ý model) <select class="filter-select" id="connection-provider"><option value="">Tất cả provider</option></select></label>
           <datalist id="connection-model-options"></datalist>
           <label>Model alias <input class="text-input" name="alias" required placeholder="tap-flash-lite hoặc anthropic/*"></label>
           <label>Model provider <input class="text-input" name="upstream" required list="connection-model-options" placeholder="anthropic/claude-… hoặc anthropic/*"></label>
+          </div>
           <div id="connection-extra-models"></div>
           <button class="btn btn-secondary" type="button" id="connection-add-model">Thêm model</button>
-          <label>RPM <input class="text-input" name="rpm" type="number" min="1" step="1" value="2000" placeholder="Trống = không giới hạn"></label>
-          <label>TPM <input class="text-input" name="tpm" type="number" min="1" step="1" value="1000000" placeholder="Trống = không giới hạn"></label>
-          <p>Tham chiếu khoá dùng chung nghĩa là dùng chung quota tài khoản provider. Mã agent vẫn tách usage trên dashboard. Model dạng <code>provider/*</code> thì alias phải trùng model.</p>
+          <p>Tham chiếu khoá dùng chung nghĩa là dùng chung quota tài khoản provider. Mã định danh vẫn tách usage trên dashboard. Model dạng <code>provider/*</code> thì alias phải trùng model.</p>
         </fieldset>
-        <fieldset><legend>3. Hạn mức Virtual Key</legend>
+        <fieldset data-full-only><legend>3. Hạn mức Virtual Key</legend>
           <label>Khi hết hạn mức <select class="filter-select" name="quota_response_mode"><option value="batch">Lỗi 429 cho ứng dụng tự động</option><option value="chat">Thông báo cho ứng dụng chat</option></select></label>
           <label>Ngân sách <select class="filter-select" name="budget_mode"><option value="finite">Có hạn mức</option><option value="unlimited">Không giới hạn</option></select></label>
           <label>Trần spend tích luỹ của key (USD) <input class="text-input" name="budget_usd" type="number" min="0" step="any" value="10"></label>
@@ -1425,7 +1442,14 @@
         <button class="btn btn-secondary" type="button" id="connection-recover">Phục hồi thao tác bị lỗi</button></div>
         </div>
       </section>
-      <section class="connection-card" aria-labelledby="connection-card-keys">
+      <section class="connection-card" data-add-only hidden aria-labelledby="connection-card-agent-keys">
+        <header class="connection-card-head">
+          <h3 id="connection-card-agent-keys">Key đang dùng của agent</h3>
+          <p>Agent giữ nguyên key. Key bị giới hạn theo tên model thì cần cho phép tên mới, sau khi đã áp dụng.</p>
+        </header>
+        <div id="connection-agent-keys"></div>
+      </section>
+      <section class="connection-card" data-full-only aria-labelledby="connection-card-keys">
         <header class="connection-card-head">
           <h3 id="connection-card-keys">Quản lý Virtual Key</h3>
           <p>Key mà agent cầm để gọi Gateway. Ngân sách tính riêng cho từng key.</p>
@@ -1450,7 +1474,7 @@
           </div>
         </div>
       </section>
-      <section class="connection-card" aria-labelledby="connection-card-guide">
+      <section class="connection-card" data-full-only aria-labelledby="connection-card-guide">
         <header class="connection-card-head">
           <h3 id="connection-card-guide">Hướng dẫn nối ứng dụng agent</h3>
           <p>Mẫu cấu hình để đặt vào ứng dụng agent (địa chỉ Gateway, key, model, X-User).</p>
@@ -1467,11 +1491,11 @@
           <p>Kiểm tra từ worker, hoặc đối chiếu một request thật của ứng dụng agent.</p>
         </header>
       <form id="connection-test"><label>Virtual Key của agent cho lần test <input class="text-input" name="virtual_key" type="password" autocomplete="new-password" required></label>
-        <label>Model thử (khi mọi model đều là provider/*) <input class="text-input" name="test_model" list="connection-model-options" autocomplete="off"></label>
+        <label>Model thử (cho khoá chỉ có provider/*; nhiều khoá thì ngăn bằng dấu phẩy) <input class="text-input" name="test_model" list="connection-model-options" autocomplete="off"></label>
         <label><input name="accept_cost" type="checkbox" required> Chấp nhận request thử có thể phát sinh phí provider</label>
         <button class="btn btn-primary" type="submit">Kiểm tra Gateway</button></form>
       <p>Test này chạy từ worker. Để xác minh ứng dụng agent, cần request có correlation từ chính ứng dụng đã triển khai.</p>
-      <form id="connection-external-test"><label>Request ID từ ứng dụng agent đã triển khai <input class="text-input" name="request_id" maxlength="200" required></label>
+      <form id="connection-external-test" data-full-only><label>Request ID từ ứng dụng agent đã triển khai <input class="text-input" name="request_id" maxlength="200" required></label>
         <button class="btn btn-primary" type="submit">Đối chiếu request của agent</button></form>
       </section>
       <section class="connection-card" aria-labelledby="connection-card-status">

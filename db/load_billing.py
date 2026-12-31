@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import connect  # noqa: E402
+import history  # noqa: E402
 import logs  # noqa: E402
 
 log = logs.get_logger("load_billing")
@@ -46,8 +47,6 @@ def _latest_billing() -> Path:
     return candidates[-1]
 
 
-BILLING = _latest_billing()
-
 # KHÔNG còn số mong đợi ghim cứng (270.9517 / 2259). Hai số đó đúng cho đợt dữ
 # liệu 05/08 và làm script DỪNG mỗi khi có hoá đơn mới - tức nó chặn đúng việc
 # nó phải bảo vệ. Nay số mong đợi lấy từ CHÍNH FILE NGUỒN, nên phép kiểm vẫn bắt
@@ -61,11 +60,14 @@ def main() -> None:
                                 allow_abbrev=False)
     p.add_argument("--db", default=connect.DEFAULT_DSN,
                    help="PostgreSQL connection string. Default: connect.DEFAULT_DSN")
-    p.add_argument("--file", default=str(BILLING))
+    p.add_argument("--file", default=None)
     p.add_argument("--rebuild", action="store_true",
                    help="Migrate in place, empty every table, reload the catalog before loading. "
                         "Does NOT drop the schema, so granted privileges stay")
+    p.add_argument("--accept-removed", action="store_true",
+                   help="Replace a (project, day) even when the file dropped rows of it")
     args = p.parse_args()
+    args.file = args.file or str(_latest_billing())
 
     if args.rebuild:
         cn, ph = connect.rebuild(args.db)
@@ -114,15 +116,16 @@ def main() -> None:
         )
 
     cur = cn.cursor()
-    cur.execute("DELETE FROM fact_billing_daily")
-    cur.executemany(
-        f"INSERT INTO fact_billing_daily (day, agent_id, project, sku_id, sku_name,"
-        f" model_id, kind, quantity, cost_usd) VALUES ({','.join([ph] * 9)})",
-        records)
+    blocks = history.replace_blocks(
+        cn, "fact_billing_daily",
+        ["day", "agent_id", "project", "sku_id", "sku_name", "model_id", "kind",
+         "quantity", "cost_usd"], records,
+        block=["project", "day"], identity=["sku_id"], accept_removed=args.accept_removed)
     cn.commit()
 
-    cur.execute("SELECT COUNT(*), SUM(cost_usd) FROM fact_billing_daily")
-    n, total = cur.fetchone()
+    loaded = [c for p, d, c in connect.query(
+        cn, "SELECT project, day::text, cost_usd FROM fact_billing_daily") if (p, d) in blocks]
+    n, total = len(loaded), sum(loaded)
     cur.execute("SELECT kind, COUNT(*) FROM fact_billing_daily GROUP BY kind ORDER BY kind")
     by_kind = cur.fetchall()
 
