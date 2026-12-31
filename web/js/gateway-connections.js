@@ -17,7 +17,7 @@
     'Preview expired; review a fresh preview': 'Bản xem trước đã cũ. Hãy xem lại bản mới.',
     'Apply this revision before issuing or testing keys': 'Hãy áp dụng bản này trước khi sinh hoặc kiểm tra key.',
     'Another deployment operation is running': 'Đang có một thao tác triển khai khác chạy. Đợi xong rồi thử lại.',
-    'models.alias: a provider wildcard alias must equal its upstream': 'Tên chứa * phải giống hệt model provider, ví dụ vertex_ai/* và vertex_ai/*.',
+    'models.alias: a provider wildcard alias must equal its upstream': 'Tuyến provider/* phải mang đúng tên provider/*.',
     'Deployment recovery is required': 'Lần áp dụng trước bị lỗi. Bấm "Phục hồi thao tác bị lỗi" trước.'
   };
   var credential = '', credentialOrigin = '', selected = null, preview = null, poll = null, drift = null;
@@ -170,9 +170,9 @@
   }
   // Another type means another kind of secret and model names: keep nothing from the previous one.
   function switchAuth() {
-    ['secret_ref','alias','upstream','vertex_project'].forEach(function (name) { field(name).value = ''; });
+    ['secret_ref','upstream','vertex_project'].forEach(function (name) { field(name).value = ''; });
     field('vertex_location').value = 'global';
-    mirrorWildcard(field('alias'), field('upstream'));
+    showSavedName(field('upstream'), el('saved-name'));
     el('provider-key').value = ''; el('vertex-file').value = ''; el('vertex-identity').textContent = '';
     // Rows with their own credential do not depend on the profile's type.
     el('extra-models').querySelectorAll('.connection-extra-model').forEach(function (group) {
@@ -220,7 +220,7 @@
     var p = { code: field('code').value, name: field('name').value,
       user_mode: field('user_mode').value, reporting_start_date: field('reporting_start_date').value,
       active: field('active').checked, secret_ref: field('secret_ref').value,
-      models: [{ alias: field('alias').value, upstream: field('upstream').value }],
+      models: [{ alias: routeName(field('upstream')), upstream: field('upstream').value }],
       budget: budget(),
       quota_response_mode: field('quota_response_mode').value };
     // API key is the absence of auth_type, so older profiles compare equal.
@@ -229,13 +229,24 @@
     if (auth === 'vertex_sa') { p.vertex_project = field('vertex_project').value; p.vertex_location = field('vertex_location').value || 'global'; }
     return p;
   }
-  // A `provider/*` route is called by the model's own name, so the name is not the admin's to choose.
-  function mirrorWildcard(alias, upstream) {
-    var wild = upstream.value.slice(-2) === '/*';
-    if (wild) alias.value = upstream.value;
-    else if (alias.readOnly) alias.value = '';
-    alias.readOnly = wild;
-    alias.title = wild ? 'Tuyến provider/*: agent gửi đúng tên model, ví dụ provider/tên-model.' : '';
+  // The agent calls a model by its own name. An entry saved under another name keeps it until the model changes.
+  // `draft` is what the form shows; an old name can also live only in the applied profile.
+  function rememberName(upstream, draft, applied) {
+    function other(m) { return m && m.alias !== m.upstream; }
+    var model = other(draft) ? draft : other(applied) ? applied : null;
+    upstream.dataset.savedName = model ? model.alias : '';
+    upstream.dataset.savedUpstream = model ? model.upstream : '';
+  }
+  function routeName(upstream) {
+    var saved = upstream.dataset.savedName;
+    return saved && upstream.dataset.savedUpstream === upstream.value ? saved : upstream.value;
+  }
+  function showSavedName(upstream, note) {
+    var saved = upstream.dataset.savedName;
+    note.hidden = !saved;
+    note.textContent = !saved ? '' : routeName(upstream) === saved
+      ? 'Tên cũ: agent đang gửi "' + saved + '". Đổi model thì tên này bị gỡ.'
+      : '⚠️ Tên cũ "' + saved + '" sẽ bị gỡ khi áp dụng; agent còn gửi tên này sẽ bị lỗi.';
   }
   var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>';
   function trashButton(label, action) {
@@ -245,7 +256,7 @@
     return node;
   }
   var modelLists = 0;
-  function addModel(model) {
+  function addModel(model, applied) {
     var group = document.createElement('div'); group.className = 'connection-extra-model';
     function add(text, control, name, parent) {
       var label = document.createElement('label'); label.textContent = text;
@@ -257,14 +268,11 @@
     function button(text) {
       var node = document.createElement('button'); node.type = 'button'; node.className = 'btn btn-secondary'; node.textContent = text; return node;
     }
-    var alias = add(adding ? 'Tên tuyến mới (agent gửi tên này)' : 'Model alias bổ sung', input(), 'alias'),
-      upstream = add(adding ? 'Model cho phép (agent gửi đúng tên này)' : 'Model provider bổ sung', input(), 'upstream');
-    // An added route is called by the model's own name; only a saved route named otherwise keeps a name box.
-    var sameName = !!adding && (!model || model.alias === model.upstream);
-    alias.parentNode.hidden = sameName;
-    function syncName() { if (sameName) alias.value = upstream.value; else mirrorWildcard(alias, upstream); }
+    var upstream = add(adding ? 'Model cho phép (agent gửi đúng tên này)' : 'Model bổ sung (agent gửi đúng tên này)', input(), 'upstream');
+    var savedNote = document.createElement('p'); group.appendChild(savedNote);
+    rememberName(upstream, model, applied);
     var list = document.createElement('datalist'); list.id = 'connection-model-options-' + (++modelLists);
-    group.appendChild(list); upstream.setAttribute('list', list.id); alias.required = upstream.required = true;
+    group.appendChild(list); upstream.setAttribute('list', list.id); upstream.required = true;
     var auth = add('Kiểu xác thực của model này', document.createElement('select'), 'auth_type');
     [['', 'Như model đầu'], ['api_key', 'API key'], ['vertex_express', 'Vertex express (API key)'], ['vertex_sa', 'Vertex service account (file)']]
       .slice(adding ? 1 : 0)  // an added route has no "first model" to borrow from
@@ -289,10 +297,10 @@
     auth.addEventListener('change', function () {
       ref.value = project.value = secret.value = ''; location.value = 'global'; identity.textContent = '';
       // A service account file only reaches Vertex: offer all of it, the admin may narrow it.
-      if (sameName) {
+      if (adding) {
         if (auth.value === 'vertex_sa' && !upstream.value) upstream.value = 'vertex_ai/*';
         else if (auth.value !== 'vertex_sa' && upstream.value === 'vertex_ai/*') upstream.value = '';
-        syncName();
+        showSavedName(upstream, savedNote);
       }
       group.showAuth(); invalidate();
     });
@@ -314,17 +322,17 @@
     group.dataset.savedName = (model && model.alias) || '';
     group.appendChild(remove); el('extra-models').appendChild(group);
     var m = model || {};
-    alias.value = m.alias || ''; upstream.value = m.upstream || '';
+    upstream.value = m.upstream || '';
     auth.value = m.secret_ref ? m.auth_type || 'api_key' : adding ? 'api_key' : '';
     ref.value = m.secret_ref || ''; project.value = m.vertex_project || ''; location.value = m.vertex_location || 'global';
     identity.textContent = identities[m.secret_ref] || '';
-    upstream.addEventListener('input', syncName);
-    syncName();
+    upstream.addEventListener('input', function () { showSavedName(upstream, savedNote); });
+    showSavedName(upstream, savedNote);
     group.showAuth();
   }
   function readModel(group) {
     function value(name) { return group.querySelector('[data-model-field=' + name + ']').value; }
-    var m = { alias: value('alias'), upstream: value('upstream') }, auth = value('auth_type');
+    var m = { alias: routeName(group.querySelector('[data-model-field=upstream]')), upstream: value('upstream') }, auth = value('auth_type');
     if (!auth) return m;
     m.secret_ref = value('secret_ref');
     if (auth !== 'api_key') m.auth_type = auth;
@@ -421,11 +429,12 @@
     selected = profile; preview = null; el('apply').disabled = true; clearKey();
     el('preview-summary').textContent = ''; el('preview-result').textContent = ''; el('template').textContent = '';
     el('form').reset(); el('vertex-identity').textContent = ''; showAuth();
-    mirrorWildcard(field('alias'), field('upstream'));
+    rememberName(field('upstream'), null, null); showSavedName(field('upstream'), el('saved-name'));
     el('extra-models').replaceChildren();
     keyChoices(profile || {});
     if (adding) {
-      if (profile) profile.draft.models.forEach(addModel); else addModel();
+      if (profile) profile.draft.models.forEach(function (m, i) { addModel(m, ((profile.applied && profile.applied.models) || [])[i]); });
+      else addModel();
       if (profile) status(profile); else el('status').textContent = 'Chưa thêm tuyến nào cho ' + adding.name + '.';
       dirty = false; return;
     }
@@ -436,9 +445,10 @@
       field('auth_type').value = p.auth_type || 'api_key'; showAuth();
       if (p.auth_type === 'vertex_sa') { field('vertex_project').value = p.vertex_project; field('vertex_location').value = p.vertex_location; }
       el('vertex-identity').textContent = identities[p.secret_ref] || '';
-      field('alias').value = p.models[0].alias; field('upstream').value = p.models[0].upstream;
-      mirrorWildcard(field('alias'), field('upstream'));
-      p.models.slice(1).forEach(addModel);
+      field('upstream').value = p.models[0].upstream;
+      var live = (profile.applied && profile.applied.models) || [];
+      rememberName(field('upstream'), p.models[0], live[0]); showSavedName(field('upstream'), el('saved-name'));
+      p.models.slice(1).forEach(function (m, i) { addModel(m, live[i + 1]); });
       field('budget_mode').value = p.budget.mode; field('budget_usd').value = p.budget.usd === undefined ? '' : p.budget.usd;
     }
     field('code').disabled = !!profile;
@@ -531,7 +541,7 @@
     if (key === 'auth_type') return value || 'api_key';
     if (value === undefined || value === null) return '(trống)';
     if (key === 'models') return value.map(function (m) {
-      return m.alias + ' → ' + m.upstream + (m.secret_ref ? ' [' + (m.auth_type || 'api_key') + ' …' + m.secret_ref.slice(-4) + ']' : '');
+      return (m.alias === m.upstream ? m.upstream : m.alias + ' → ' + m.upstream) + (m.secret_ref ? ' [' + (m.auth_type || 'api_key') + ' …' + m.secret_ref.slice(-4) + ']' : '');
     }).join(', ');
     if (key === 'budget') return value.mode === 'unlimited' ? 'Không giới hạn' : value.usd + ' USD';
     if (key === 'active') return value ? 'có' : 'không';
@@ -544,6 +554,11 @@
       return JSON.stringify(draft[f[0]]) !== JSON.stringify(applied[f[0]]);
     }).map(function (f) { return f[1] + ': ' + shown(f[0], applied[f[0]]) + ' → ' + shown(f[0], draft[f[0]]); });
     if (!lines.length) return ['Không có thay đổi so với bản đang chạy.', outside];
+    var names = (draft.models || []).map(function (m) { return m.alias; });
+    (applied.models || []).forEach(function (m) {
+      // A name still served by a `provider/*` route of the new profile is not lost.
+      if (!allows(names, m.alias)) lines.push('Gỡ: ' + m.alias + ' — ứng dụng còn gửi tên này sẽ bị lỗi.');
+    });
     return ['Thay đổi so với bản đang chạy:'].concat(lines, [outside]);
   }
   function addedSummary(draft, applied) {
@@ -600,7 +615,7 @@
     if (e.dataTransfer.files.length !== 1) throw new Error('Thả đúng một file key.');
     await uploadKey(e.dataTransfer.files[0]);
   });
-  field('upstream').addEventListener('input', function () { mirrorWildcard(field('alias'), field('upstream')); });
+  field('upstream').addEventListener('input', function () { showSavedName(field('upstream'), el('saved-name')); });
   bind('add-model','click',async function () { addModel(); invalidate(); });
   bind('import-secret','click',async function () {
     var value = el('provider-key').value; el('provider-key').value = '';

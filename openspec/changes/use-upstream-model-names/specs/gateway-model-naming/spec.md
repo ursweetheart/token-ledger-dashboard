@@ -1,0 +1,37 @@
+## ADDED Requirements
+
+### Requirement: Agents call models by upstream name
+The Gateway SHALL accept from an agent the name `<provider>/<model>` for every provider configured for that agent, and SHALL call exactly that model on that provider. Using a model of an already configured provider MUST NOT require a configuration change.
+
+#### Scenario: New model of a configured provider
+- **WHEN** an agent with an `anthropic/*` route sends `anthropic/<a model never named in the configuration>`
+- **THEN** the request reaches Anthropic with that model, under the agent's tag
+
+#### Scenario: Provider not configured for the agent
+- **WHEN** the same agent sends `openai/<model>` and has no OpenAI route
+- **THEN** the request is refused and no provider is called
+
+### Requirement: One name, one path
+An agent MUST NOT have two routes that can serve the same name. Two credentials that share a provider prefix (such as Vertex express and AI Studio, both `gemini/`) MUST NOT both be configured for one agent under that prefix.
+
+#### Scenario: Second credential for the same prefix
+- **WHEN** an admin adds a Vertex express `gemini/*` route to an agent that already has an AI Studio `gemini/*` route
+- **THEN** the change is refused with the name of the route it overlaps
+
+### Requirement: One agent's route never takes a model away from another agent
+The Connections tab MUST refuse, at preview and apply, a route that would make the Gateway refuse a model another agent reaches through its own `<provider>/*` route.
+
+#### Scenario: Another agent configures one exact model
+- **WHEN** agent B has `gemini/*` and an admin adds `gemini/gemini-2.5-flash` for agent A
+- **THEN** the change is refused and names B
+
+#### Scenario: Wildcard added after an exact name
+- **WHEN** agent A has `gemini/gemini-2.5-flash` and an admin adds `gemini/*` for agent B
+- **THEN** the change is refused and names B
+
+### Requirement: Alias names are retired only when unused
+An existing alias route SHALL stay until the Gateway records no request for that name from any agent over an agreed observation period.
+
+#### Scenario: An agent still sends the alias
+- **WHEN** the Gateway ledger shows a request for `gemini-flash-lite` within the observation period
+- **THEN** that alias route is not removed

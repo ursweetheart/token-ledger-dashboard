@@ -112,10 +112,16 @@ def test_session_opens_connection_admin_and_is_the_audit_actor(auth, monkeypatch
     from backend.connection_store import ConnectionStore
     actors = []
     monkeypatch.setattr(ConnectionStore, 'save', lambda self, p, r, actor: actors.append(actor) or {})
+    def profile(self, code): raise KeyError(code)
+    monkeypatch.setattr(ConnectionStore, 'profile', profile)
+    body = {'expected_revision': 0, 'profile': {'code': 'new-agent', 'name': 'New', 'user_mode': 'single',
+            'reporting_start_date': '2026-09-26', 'active': True, 'secret_ref': 'KEY_MANAGED_TEST',
+            'models': [{'upstream': 'gemini/test'}], 'budget': {'mode': 'finite', 'usd': 1},
+            'quota_response_mode': 'batch'}}
     c = client(auth)
     headers = {'Authorization': 'Bearer ' + post(c).json()['token']}
-    assert c.post('/api/gateway-connections', json={}, headers=headers).status_code == 200
-    assert c.post('/api/gateway-connections', json={}, headers={'Authorization': 'Bearer admin-only'}).status_code == 200
+    assert c.post('/api/gateway-connections', json=body, headers=headers).status_code == 200
+    assert c.post('/api/gateway-connections', json=body, headers={'Authorization': 'Bearer admin-only'}).status_code == 200
     assert actors == ['Admin', 'connection-admin']
     assert c.post('/api/gateway-connections', json={}, headers={'Authorization': 'Bearer reader-only'}).status_code == 403
     assert c.post('/api/gateway-connections', json={}, headers={'Authorization': 'Bearer nope'}).status_code == 401

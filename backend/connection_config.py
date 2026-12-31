@@ -200,9 +200,11 @@ def added_plan(p, requested, catalog):
 def validate_models(p, models):
     aliases = set()
     for model in models:
-        if (not isinstance(model, dict) or not {'alias', 'upstream'} <= set(model)
+        if (not isinstance(model, dict) or 'upstream' not in model
                 or set(model) - {'alias', 'upstream'} - ENTRY_CREDENTIAL):
-            raise ValueError('models: each entry requires alias and upstream')
+            raise ValueError('models: each entry requires upstream')
+        # The route is named after its model; only a profile saved earlier carries another name.
+        model.setdefault('alias', model['upstream'])
         for field in ('alias', 'upstream'):
             text = model[field]
             if (not isinstance(text, str) or not text or len(text) > 200 or
@@ -224,6 +226,16 @@ def validate_models(p, models):
         if model['alias'] in aliases:
             raise ValueError('models.alias: duplicate')
         aliases.add(model['alias'])
+
+
+def check_new_names(p, stored):
+    """An agent calls a model by its upstream name. Another name survives only if this exact
+    entry was saved before; `stored` is the previous draft and applied profile."""
+    kept = {(m['alias'], m['upstream']) for s in stored if s for m in s['models']}
+    for model in p['models']:
+        if model['alias'] != model['upstream'] and (model['alias'], model['upstream']) not in kept:
+            raise ValueError(f'models.alias: "{model["alias"]}" is not the model name; '
+                             f'the agent calls "{model["upstream"]}"')
 
 
 def validate_added_routes(value):
@@ -320,6 +332,20 @@ def render_routes(original, profiles, ownership):
             unmanaged.append({'model_name': model['alias'], 'litellm_params': params,
                               'model_info': {'id': rid}})
             new_ids.append(rid)
+    # shortcut: LiteLLM picks an exact name before any wildcard and only then filters by tag, so one
+    # agent's `gemini/x` takes `gemini/x` from agents behind their own `gemini/*`. Hand edits of the
+    # file are not covered. Remove this once the Gateway router chooses among the caller's routes.
+    owners = {}
+    for r in unmanaged:
+        owners.setdefault(r['model_name'], set()).update((r.get('litellm_params') or {}).get('tags') or [])
+    ours = {m['alias'] for p in profiles for m in p['models']}
+    for name in owners:
+        for wild in owners:
+            if ('*' not in name and wild.endswith('/*') and covers(wild, name) and {name, wild} & ours
+                    and owners[wild] - owners[name]):
+                cut = ', '.join(sorted(owners[wild] - owners[name]))
+                raise Conflict(f'models.upstream: route "{name}" would cut off {cut}, who reach that model '
+                               f'through "{wild}"; use "{wild}" instead of "{name}"')
     candidate['model_list'] = unmanaged
     return candidate, new_ids
 

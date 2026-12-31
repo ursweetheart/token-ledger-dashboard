@@ -1409,12 +1409,12 @@
           <label data-auth="file" hidden>Location <input class="text-input" name="vertex_location" pattern="[a-z0-9\-]+" maxlength="63" value="global"></label>
           <label>Provider (lọc gợi ý model) <select class="filter-select" id="connection-provider"><option value="">Tất cả provider</option></select></label>
           <datalist id="connection-model-options"></datalist>
-          <label>Model alias <input class="text-input" name="alias" required placeholder="tap-flash-lite hoặc anthropic/*"></label>
-          <label>Model provider <input class="text-input" name="upstream" required list="connection-model-options" placeholder="anthropic/claude-… hoặc anthropic/*"></label>
+          <label>Model cho phép (agent gửi đúng tên này) <input class="text-input" name="upstream" required list="connection-model-options" placeholder="anthropic/claude-… hoặc anthropic/*"></label>
+          <p id="connection-saved-name" hidden></p>
           </div>
           <div id="connection-extra-models"></div>
           <button class="btn btn-secondary" type="button" id="connection-add-model">Thêm model</button>
-          <p>Tham chiếu khoá dùng chung nghĩa là dùng chung quota tài khoản provider. Mã định danh vẫn tách usage trên dashboard. Model dạng <code>provider/*</code> thì alias phải trùng model.</p>
+          <p>Tham chiếu khoá dùng chung nghĩa là dùng chung quota tài khoản provider. Mã định danh vẫn tách usage trên dashboard. <code>provider/*</code> cho phép mọi model của provider đó.</p>
         </fieldset>
         <fieldset data-full-only><legend>3. Hạn mức Virtual Key</legend>
           <label>Khi hết hạn mức <select class="filter-select" name="quota_response_mode"><option value="batch">Lỗi 429 cho ứng dụng tự động</option><option value="chat">Thông báo cho ứng dụng chat</option></select></label>

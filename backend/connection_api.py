@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import psycopg2.errors
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from .connection_config import Conflict, validate_budget
+from .connection_config import Conflict, check_new_names, validate_budget, validate_profile
 from .connection_store import ConnectionStore
 
 RUN_AT = re.compile(r'([01]\d|2[0-3]):[0-5]\d')
@@ -130,7 +130,15 @@ def router(settings, session_user=None):
 
     @api.post('')
     def save(body: dict, actor=Depends(authorize)):
-        return execute(lambda: store.save(body.get('profile'), body.get('expected_revision'), actor))
+        def checked():
+            p = validate_profile(body.get('profile'))
+            try:
+                old = store.profile(p['code'])
+            except KeyError:
+                old = {}
+            check_new_names(p, [old.get('draft'), old.get('applied')])
+            return store.save(body.get('profile'), body.get('expected_revision'), actor)
+        return execute(checked)
 
     @api.get('/operations/{operation_id}')
     def operation(operation_id: str, actor=Depends(authorize)):
