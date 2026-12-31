@@ -85,13 +85,13 @@ connection worker (worker dùng `connection_config.py`).
 
 ## 4. Chưa làm
 
-### 4.0. Lỗi phải sửa trước khi merge: tuyến của agent này che model của agent khác
+### 4.0. Tuyến che nhau: đang chặn tạm
 
-Tuyến mang tên model cụ thể (hoặc wildcard hẹp hơn) làm agent khác bị từ chối. Nguyên nhân, số đo và
-hai hướng sửa: [research-route-shadowing.md](../../openspec/changes/use-upstream-model-names/research-route-shadowing.md).
-Đang chờ quyết định; **mục 3.4 bên trên không còn đúng khi thêm agent mới bằng tên model cụ thể**.
-
-Làm **theo đúng thứ tự**; xoá tên tắt sớm là agent đang chạy bị lỗi ngay.
+Tuyến mang tên model cụ thể làm agent đang đi qua `<provider>/*` bị từ chối. Hiện `render_routes` từ
+chối cấu hình như vậy ngay lúc xem trước và áp dụng. Hệ quả: khi còn agent dùng `gemini/*` thì agent
+Gemini mới cũng phải khai `gemini/*`. Người sửa tay file cấu hình không bị chặn. Sửa triệt để (vá
+router) làm ở change riêng:
+[research-route-shadowing.md](../../openspec/changes/use-upstream-model-names/research-route-shadowing.md).
 
 ### 4.1. Kiểm kê (việc 1.1), chỉ đọc
 

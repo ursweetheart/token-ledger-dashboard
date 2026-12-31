@@ -332,6 +332,20 @@ def render_routes(original, profiles, ownership):
             unmanaged.append({'model_name': model['alias'], 'litellm_params': params,
                               'model_info': {'id': rid}})
             new_ids.append(rid)
+    # shortcut: LiteLLM picks an exact name before any wildcard and only then filters by tag, so one
+    # agent's `gemini/x` takes `gemini/x` from agents behind their own `gemini/*`. Hand edits of the
+    # file are not covered. Remove this once the Gateway router chooses among the caller's routes.
+    owners = {}
+    for r in unmanaged:
+        owners.setdefault(r['model_name'], set()).update((r.get('litellm_params') or {}).get('tags') or [])
+    ours = {m['alias'] for p in profiles for m in p['models']}
+    for name in owners:
+        for wild in owners:
+            if ('*' not in name and wild.endswith('/*') and covers(wild, name) and {name, wild} & ours
+                    and owners[wild] - owners[name]):
+                cut = ', '.join(sorted(owners[wild] - owners[name]))
+                raise Conflict(f'models.upstream: route "{name}" would cut off {cut}, who reach that model '
+                               f'through "{wild}"; use "{wild}" instead of "{name}"')
     candidate['model_list'] = unmanaged
     return candidate, new_ids
 

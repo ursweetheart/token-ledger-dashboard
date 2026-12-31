@@ -1,6 +1,6 @@
 # Lỗi tuyến che nhau: kết quả nghiên cứu
 
-Trạng thái: **đề xuất, chưa được duyệt, chưa sửa code router**. Image đã thử: image Gateway đang ghim
+Trạng thái: PR này **chặn tạm** ở `render_routes`; vá router làm ở change riêng, **chưa sửa code router**. Image đã thử: image Gateway đang ghim
 (`ghcr.io/ursweetheart/litellm_rang_dong:bfee7d0…`), tách mạng, khoá giả.
 
 ## Nguyên nhân
@@ -39,7 +39,10 @@ def _tag_first(self, model, *args, **kwargs):
             d = {**d, 'litellm_params': dict(d['litellm_params'])}
             if '*' in best:
                 upstream = d['litellm_params']['model']
-                d['litellm_params']['model'] = model if best == '*' else upstream.replace('*', model[len(best) - 1:])
+                if best == '*':  # a bare name must keep the provider prefix of the route
+                    d['litellm_params']['model'] = model if model.startswith(upstream[:-1]) else upstream.replace('*', model)
+                else:
+                    d['litellm_params']['model'] = upstream.replace('*', model[len(best) - 1:])
             out.append(d)
     return model, out
 ```
@@ -51,7 +54,10 @@ def _tag_first(self, model, *args, **kwargs):
 - Đặt tên tag đọc từ `metadata` hay `litellm_metadata` tuỳ endpoint.
 - Test trong fork cho ba scenario ở `specs/gateway-model-naming/spec.md`.
 
-## Câu hỏi cho người review
+## Từ review
 
-1. Đồng ý vá router trong fork, hay muốn giải quyết trong repo này?
-2. Có tuyến nào trên server đang **dựa vào** việc che nhau để chặn model không?
+- Người review chạy bản vá trên bản sao cấu hình thật: các agent đang chạy đều đúng tuyến, đúng khoá.
+  Bản đầu làm mất tiền tố `gemini/` khi gửi tên trơn qua tuyến `*`; đoạn trên đã sửa, **chưa chạy lại**.
+  Change vá router cần thêm scenario cho trường hợp đó nếu còn giữ tuyến `*`.
+- Không tuyến nào trên server dựa vào việc che nhau để chặn model.
+- Khi router đã vá: gỡ đoạn `shortcut:` trong `render_routes`.

@@ -19,19 +19,15 @@ An agent MUST NOT have two routes that can serve the same name. Two credentials 
 - **THEN** the change is refused with the name of the route it overlaps
 
 ### Requirement: One agent's route never takes a model away from another agent
-Which route serves a request SHALL be chosen among the routes of the calling agent. A route belonging only to other agents, whether an exact name or a narrower wildcard, MUST NOT make the Gateway refuse a model the calling agent's own wildcard route covers.
+The Connections tab MUST refuse, at preview and apply, a route that would make the Gateway refuse a model another agent reaches through its own `<provider>/*` route.
 
 #### Scenario: Another agent configures one exact model
-- **WHEN** agent A has a route `gemini/gemini-2.5-flash` and agent B has only `gemini/*`
-- **THEN** B can still call `gemini/gemini-2.5-flash`, with B's own credential
+- **WHEN** agent B has `gemini/*` and an admin adds `gemini/gemini-2.5-flash` for agent A
+- **THEN** the change is refused and names B
 
-#### Scenario: Narrower wildcard of another agent
-- **WHEN** agent A has `gemini/*` and agent B has only `*`
-- **THEN** B can still call `gemini/<model>`
-
-#### Scenario: Model the agent has no route for
-- **WHEN** an agent has a route for one exact model only
-- **THEN** other models are still refused for that agent
+#### Scenario: Wildcard added after an exact name
+- **WHEN** agent A has `gemini/gemini-2.5-flash` and an admin adds `gemini/*` for agent B
+- **THEN** the change is refused and names B
 
 ### Requirement: Alias names are retired only when unused
 An existing alias route SHALL stay until the Gateway records no request for that name from any agent over an agreed observation period.

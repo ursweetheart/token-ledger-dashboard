@@ -278,6 +278,24 @@ class AddedRoutesTests(unittest.TestCase):
 
 
 
+class ShadowingTests(unittest.TestCase):
+    def test_an_exact_name_must_not_cut_off_agents_using_the_wildcard(self):
+        def live(name):
+            return {'router_settings': {'enable_tag_filtering': True}, 'model_list': [
+                {'model_name': name, 'litellm_params': {'model': name, 'tags': ['old-agent']}}]}
+        def added(upstream):
+            p = profile()
+            p['models'] = [{'upstream': upstream}]
+            return validate_profile(p)
+        with self.assertRaisesRegex(Conflict, 'old-agent'):
+            render_routes(live('gemini/*'), [added('gemini/test')], [])
+        for allowed in ('gemini/*', 'anthropic/test'):
+            render_routes(live('gemini/*'), [added(allowed)], [])
+        # The other way round: the exact name is there first, the new wildcard agent would not get it.
+        with self.assertRaisesRegex(Conflict, 'support-helper'):
+            render_routes(live('gemini/test'), [added('gemini/*')], [])
+
+
 class UpstreamNameTests(unittest.TestCase):
     def named(self, *models):
         p = profile()

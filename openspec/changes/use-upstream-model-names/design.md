@@ -18,16 +18,14 @@ LiteLLM requires a public `model_name` per route but does not require it to diff
 - **Accept old names on read** instead of migrating stored profiles.
 - **Remove aliases last**, one by one, using the Gateway ledger's requested-model column as evidence. Alternative: `model_group_alias` from old to new, rejected because it has already hidden a real route once.
 
-## Open decision: routes that shadow other agents
+## Routes that shadow other agents
 
-LiteLLM picks the route group by name first and applies tag filtering afterwards, so an exact name (or a narrower wildcard) owned by one agent removes that model from every agent that reaches it through a wildcard. Details, reproduction and measurements: [research-route-shadowing.md](research-route-shadowing.md).
+LiteLLM picks the route group by name first and applies tag filtering afterwards, so an exact name owned by one agent removes that model from every agent that reaches it through a wildcard. Details, reproduction and measurements: [research-route-shadowing.md](research-route-shadowing.md).
 
-- **Proposed: fix the router in the LiteLLM fork** so it chooses among the caller's own routes. Covers hand-written and UI routes, no configuration change. Cost: a patch to carry and a new image.
-- Alternative: derive extra exact routes in this repository for every shadowed agent. No new image, but the generated configuration grows, the worker must treat derived routes specially, and hand edits are only covered at the next apply.
-- Rejected: refuse colliding names at preview. It blocks ordinary choices and does not cover hand-written routes.
+- **Temporary (this change): refuse colliding names** when routes are rendered, so both preview and apply stop. No Gateway change. Limits accepted for now: a new Gemini agent has to declare `gemini/*` while others do, and hand edits of the configuration file are not checked.
+- **Later, as its own change: fix the router in the LiteLLM fork** so it chooses among the caller's own routes, then remove the refusal. It replaces the Gateway image every agent uses, so it is rolled out separately.
+- Rejected: derive extra exact routes for every shadowed agent. The generated configuration grows and the worker must treat those routes specially.
 - Rejected: offer only `<provider>/*` in the Connections tab. The team wants to keep choosing a model.
-
-Not yet approved. Until one is in place on the server, this change should not be merged.
 
 ## Risks / Trade-offs
 
