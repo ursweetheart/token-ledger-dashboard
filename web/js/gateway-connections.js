@@ -230,18 +230,23 @@
     return p;
   }
   // The agent calls a model by its own name. An entry saved under another name keeps it until the model changes.
-  function rememberName(upstream, model) {
-    upstream.dataset.savedName = (model && model.alias) || '';
-    upstream.dataset.savedUpstream = (model && model.upstream) || '';
+  // `draft` is what the form shows; an old name can also live only in the applied profile.
+  function rememberName(upstream, draft, applied) {
+    function other(m) { return m && m.alias !== m.upstream; }
+    var model = other(draft) ? draft : other(applied) ? applied : null;
+    upstream.dataset.savedName = model ? model.alias : '';
+    upstream.dataset.savedUpstream = model ? model.upstream : '';
   }
   function routeName(upstream) {
     var saved = upstream.dataset.savedName;
     return saved && upstream.dataset.savedUpstream === upstream.value ? saved : upstream.value;
   }
   function showSavedName(upstream, note) {
-    var name = routeName(upstream);
-    note.hidden = name === upstream.value;
-    note.textContent = note.hidden ? '' : 'Tên cũ: agent đang gửi "' + name + '". Đổi model thì agent gửi đúng tên model mới.';
+    var saved = upstream.dataset.savedName;
+    note.hidden = !saved;
+    note.textContent = !saved ? '' : routeName(upstream) === saved
+      ? 'Tên cũ: agent đang gửi "' + saved + '". Đổi model thì tên này bị gỡ.'
+      : '⚠️ Tên cũ "' + saved + '" sẽ bị gỡ khi áp dụng; agent còn gửi tên này sẽ bị lỗi.';
   }
   var TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>';
   function trashButton(label, action) {
@@ -251,7 +256,7 @@
     return node;
   }
   var modelLists = 0;
-  function addModel(model) {
+  function addModel(model, applied) {
     var group = document.createElement('div'); group.className = 'connection-extra-model';
     function add(text, control, name, parent) {
       var label = document.createElement('label'); label.textContent = text;
@@ -265,7 +270,7 @@
     }
     var upstream = add(adding ? 'Model cho phép (agent gửi đúng tên này)' : 'Model bổ sung (agent gửi đúng tên này)', input(), 'upstream');
     var savedNote = document.createElement('p'); group.appendChild(savedNote);
-    rememberName(upstream, model);
+    rememberName(upstream, model, applied);
     var list = document.createElement('datalist'); list.id = 'connection-model-options-' + (++modelLists);
     group.appendChild(list); upstream.setAttribute('list', list.id); upstream.required = true;
     var auth = add('Kiểu xác thực của model này', document.createElement('select'), 'auth_type');
@@ -424,11 +429,12 @@
     selected = profile; preview = null; el('apply').disabled = true; clearKey();
     el('preview-summary').textContent = ''; el('preview-result').textContent = ''; el('template').textContent = '';
     el('form').reset(); el('vertex-identity').textContent = ''; showAuth();
-    rememberName(field('upstream'), null); showSavedName(field('upstream'), el('saved-name'));
+    rememberName(field('upstream'), null, null); showSavedName(field('upstream'), el('saved-name'));
     el('extra-models').replaceChildren();
     keyChoices(profile || {});
     if (adding) {
-      if (profile) profile.draft.models.forEach(addModel); else addModel();
+      if (profile) profile.draft.models.forEach(function (m, i) { addModel(m, ((profile.applied && profile.applied.models) || [])[i]); });
+      else addModel();
       if (profile) status(profile); else el('status').textContent = 'Chưa thêm tuyến nào cho ' + adding.name + '.';
       dirty = false; return;
     }
@@ -440,8 +446,9 @@
       if (p.auth_type === 'vertex_sa') { field('vertex_project').value = p.vertex_project; field('vertex_location').value = p.vertex_location; }
       el('vertex-identity').textContent = identities[p.secret_ref] || '';
       field('upstream').value = p.models[0].upstream;
-      rememberName(field('upstream'), p.models[0]); showSavedName(field('upstream'), el('saved-name'));
-      p.models.slice(1).forEach(addModel);
+      var live = (profile.applied && profile.applied.models) || [];
+      rememberName(field('upstream'), p.models[0], live[0]); showSavedName(field('upstream'), el('saved-name'));
+      p.models.slice(1).forEach(function (m, i) { addModel(m, live[i + 1]); });
       field('budget_mode').value = p.budget.mode; field('budget_usd').value = p.budget.usd === undefined ? '' : p.budget.usd;
     }
     field('code').disabled = !!profile;
@@ -547,6 +554,11 @@
       return JSON.stringify(draft[f[0]]) !== JSON.stringify(applied[f[0]]);
     }).map(function (f) { return f[1] + ': ' + shown(f[0], applied[f[0]]) + ' → ' + shown(f[0], draft[f[0]]); });
     if (!lines.length) return ['Không có thay đổi so với bản đang chạy.', outside];
+    var names = (draft.models || []).map(function (m) { return m.alias; });
+    (applied.models || []).forEach(function (m) {
+      // A name still served by a `provider/*` route of the new profile is not lost.
+      if (!allows(names, m.alias)) lines.push('Gỡ: ' + m.alias + ' — ứng dụng còn gửi tên này sẽ bị lỗi.');
+    });
     return ['Thay đổi so với bản đang chạy:'].concat(lines, [outside]);
   }
   function addedSummary(draft, applied) {

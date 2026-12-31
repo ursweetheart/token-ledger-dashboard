@@ -6,6 +6,9 @@
 
 - [x] 2.1 Derive the route name from the upstream; keep reading stored entries with another name; test both
 - [x] 2.2 Remove the name box from the new-agent form and add-routes mode; update the browser check
+- [x] 2.3 Warn before a stored name is removed, and keep it recoverable from the applied profile; update the browser check
+- [ ] 2.4 Fix route shadowing (decide where, see design.md), with tests for the three scenarios in the naming spec
+- [ ] 2.5 Run the fixed Gateway on the server before merging or applying profiles that name exact models
 
 ## 3. Move agents
 

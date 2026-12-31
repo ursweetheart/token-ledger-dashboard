@@ -78,7 +78,18 @@ ba phép còn lại thuộc một file chưa commit), kiểm giao diện trên C
 Có: tuyến đang chạy và hồ sơ đã áp dụng không bị sửa. Cần build lại `web`, `api` và khởi động lại
 connection worker (worker dùng `connection_config.py`).
 
+### 3.5. Sau review: cảnh báo trước khi mất tên cũ
+
+Đổi model của hồ sơ có tên cũ thì trang cảnh báo "sẽ bị gỡ khi áp dụng", phần xem trước có dòng
+"Gỡ: ...", và gõ lại model cũ thì lấy lại được tên chừng nào chưa áp dụng.
+
 ## 4. Chưa làm
+
+### 4.0. Lỗi phải sửa trước khi merge: tuyến của agent này che model của agent khác
+
+Tuyến mang tên model cụ thể (hoặc wildcard hẹp hơn) làm agent khác bị từ chối. Nguyên nhân, số đo và
+hai hướng sửa: [research-route-shadowing.md](../../openspec/changes/use-upstream-model-names/research-route-shadowing.md).
+Đang chờ quyết định; **mục 3.4 bên trên không còn đúng khi thêm agent mới bằng tên model cụ thể**.
 
 Làm **theo đúng thứ tự**; xoá tên tắt sớm là agent đang chạy bị lỗi ngay.
 
@@ -142,7 +153,8 @@ Bản trên server có thể còn thêm tuyến (ví dụ `tap-flash-lite` cho `
 
 - **DMS:** ô chọn model (`service/src/dms/web/api/settings_api.py`) bỏ hai dòng "Gateway Alias" và gửi
   tên có tiền tố; đặt mặc định bằng tên gốc.
-- **CRM:** đang gửi `gemini-2.5-flash`. CRM có đường dự phòng gọi thẳng Google
+- **CRM:** sổ Gateway trên server (người review đã kiểm) cho thấy đang gửi `gemini-flash-lite`, không phải
+  `gemini-2.5-flash`. CRM có đường dự phòng gọi thẳng Google
   ([fallback-crm-12-09.md](fallback-crm-12-09.md)). **Phải kiểm trong repo CRM** đường đó có dùng chung
   biến tên model không; nếu có, thêm tiền tố `gemini/` sẽ làm hỏng đường dự phòng. Chưa kiểm.
 - **Ralli, DMS TAP, TLA:** theo kết quả kiểm kê.
@@ -156,6 +168,10 @@ Bản trên server có thể còn thêm tuyến (ví dụ `tap-flash-lite` cho `
 - Sửa tài liệu: `onboard-a-new-agent.md`, `noi-agent-vao-gateway-hai-phia.md`,
   `gateway-architecture-and-agent-integration.md`, `gateway-connection-management.md`.
 - Không dùng `model_group_alias` để nối tên cũ sang tên mới: cơ chế đó từng che mất một tuyến thật.
+
+**Kết quả kiểm kê trên server** (theo người review): `call-analyst`, `ai-chatbot-contract` đã gửi
+`gemini/<model>`, không cần đổi. `dms-feedback` chủ yếu gửi `gemini-flash-lite`. `ralli`, `tla-hd` không có
+lượt gọi trong 45 ngày. Không key nào bị giới hạn theo tên model.
 
 ## 5. Ngoài phạm vi
 

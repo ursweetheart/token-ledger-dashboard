@@ -214,13 +214,25 @@ def main():
         preview_now('gemini/test')
         # A profile saved under another name keeps it, and says so, until its model changes.
         profile['draft']['models'][0]['alias']='studio'
+        profile['applied']=dict(profile['draft'])
         panel.get_by_role('button',name='Tải lại',exact=True).click()  # vi-ok: UI text the check matches
         page.locator('#connection-saved-name').get_by_text('"studio"',exact=False).wait_for()
-        preview_now('studio → gemini/test')
+        preview_now('Không có thay đổi so với bản đang chạy')  # vi-ok: UI text the check matches
         assert profile['draft']['models']==[{'alias':'studio','upstream':'gemini/test'}]
         form.locator('[name=upstream]').fill('gemini/test-two')
-        assert page.locator('#connection-saved-name').is_hidden()
-        preview_now('gemini/test-two')
+        note=page.locator('#connection-saved-name')
+        assert 'sẽ bị gỡ' in note.inner_text()  # vi-ok: UI text the check matches
+        preview_now('Gỡ: studio')  # vi-ok: UI text the check matches
+        # The draft no longer holds the old name, the applied profile does: it can still be taken back.
+        form.locator('[name=upstream]').fill('gemini/not-saved')  # so the reload is observable
+        panel.get_by_role('button',name='Tải lại',exact=True).click()  # vi-ok: UI text the check matches
+        page.wait_for_function("document.querySelector('[name=upstream]').value==='gemini/test-two'")
+        assert 'sẽ bị gỡ' in note.inner_text()  # vi-ok: UI text the check matches
+        form.locator('[name=upstream]').fill('gemini/test')
+        preview_now('Không có thay đổi so với bản đang chạy')  # vi-ok: UI text the check matches
+        assert profile['draft']['models']==[{'alias':'studio','upstream':'gemini/test'}]
+        form.locator('[name=upstream]').fill('gemini/test-two')
+        preview_now('Gỡ: studio')  # vi-ok: UI text the check matches
         assert profile['draft']['models']==[{'alias':'gemini/test-two','upstream':'gemini/test-two'}]
         # 4.9: the two credential fields ask the browser not to fill saved passwords.
         for selector in ('#connection-provider-key','#connection-test [name=virtual_key]'):
